@@ -1,0 +1,33 @@
+name: Produto
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  produto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run lint && npm run typecheck && npm run build
+      - run: npm audit --audit-level=high && npm run security:check
+      - name: Banco de desenvolvimento e políticas
+        run: |
+          test -f supabase/config.toml
+          test -n "$(find supabase/tests/database -type f -name '*.sql' -print -quit)"
+          ./node_modules/.bin/supabase start
+          ./node_modules/.bin/supabase db reset --local
+          ./node_modules/.bin/supabase test db
+      - run: npm run test:ci && npm run test:e2e
+      - if: always()
+        run: |
+          if test -x ./node_modules/.bin/supabase; then
+            ./node_modules/.bin/supabase stop --no-backup
+          fi

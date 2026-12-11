@@ -1,0 +1,4 @@
+.conversation { position: relative; }
+.mirror-coverage { margin:.25rem auto; color:var(--muted); font-size:.75rem; text-align:center; }
+.new-messages { position: absolute; bottom: 2.7rem; left: 50%; transform: translateX(-50%); padding: .45rem .85rem; color: white; background: var(--violet); border: 0; border-radius: 1rem; cursor: pointer; }
+

@@ -1,0 +1,9 @@
+services:
+  copiloto:
+    build:
+      context: .
+      dockerfile: Dockerfile.copiloto
+    restart: unless-stopped
+    env_file: .env.worker.local
+    init: true
+    read_only: true

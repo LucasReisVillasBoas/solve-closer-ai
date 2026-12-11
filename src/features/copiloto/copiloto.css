@@ -1,0 +1,55 @@
+.cop-card,.cop-history{max-width:min(100%,640px);margin:-6px 0 15px;text-align:left;font:13px/1.5 var(--sans);color:var(--ink)}
+.cop-card{padding:12px 15px;background:#fff;border:1px solid #d8d3e1;border-left:3px solid #81709e;border-radius:8px;overflow-wrap:anywhere}
+.cop-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;color:var(--violet)}
+.cop-heading strong{font:650 14px/1.4 var(--display)}
+.cop-heading span,.cop-meta,.cop-notice{font-size:12px;color:var(--muted)}
+.cop-card h4{margin:11px 0 3px;font-size:13px;font-weight:650}
+.cop-card p,.cop-card li{white-space:pre-wrap}
+.cop-card ol,.cop-card ul{margin:2px 0 0;padding-left:20px}
+.cop-card li+li{margin-top:3px}
+.cop-draft,.cop-partial{margin-top:10px;padding:8px 10px;border-radius:5px;background:#edf5f0}
+.cop-draft h4{margin-top:0;color:#325742}
+.cop-partial{background:#f6f1e5;color:#59431c;font-size:12px}
+.cop-button,.cop-history{padding:5px 9px;background:#fff;border:1px solid #cfc9d9;border-radius:5px;color:#513d79;font-weight:600;cursor:pointer}
+.cop-button{margin-top:5px;font-size:12px}
+.cop-button:hover,.cop-history:hover{background:#f5f2f9}
+.cop-button:disabled{opacity:.65;cursor:wait}
+.cop-history{display:block;font-size:12px}
+.cop-on-demand{max-width:min(100%,640px);margin:0 0 12px;font-size:12px}
+.cop-on-demand .cop-history{margin-bottom:1px}
+.cop-on-demand .cop-feedback{margin-top:1px;padding-top:0;border-top:0}
+.cop-feedback{margin-top:12px;padding-top:6px;border-top:1px solid var(--line)}
+.cop-feedback summary{cursor:pointer;padding:4px 0;color:var(--violet);font-weight:650}
+.cop-field,.cop-reactions{display:block;margin:6px 0;color:var(--ink)}
+.cop-field select,.cop-field textarea{display:block;max-width:100%;margin-top:3px;padding:6px 8px;background:white;color:var(--ink);border:1px solid #b7afc1;border-radius:4px;font:inherit}
+.cop-field textarea{width:100%;resize:vertical}
+.cop-reactions{padding:0;border:0}
+.cop-reactions label{display:inline-flex;align-items:center;gap:4px;margin:3px 12px 1px 0;cursor:pointer}
+.cop-reactions input{margin:0;accent-color:var(--violet)}
+.cop-notice{margin-inline-start:6px}
+.cop-card :is(summary,select,textarea):focus-visible{outline:3px solid #8770b2;outline-offset:2px}
+.cop-trace{margin-top:12px;padding-top:6px;border-top:1px solid var(--line)}
+.cop-trace summary{cursor:pointer;padding:4px 0;color:var(--violet);font-weight:650}
+.cop-trace summary span{font-weight:400;color:var(--muted);font-size:12px}
+.cop-trace li{padding:2px 0}
+.cop-trace h5{margin:6px 0 2px;font-size:12px}
+.cop-trace pre{margin:0;padding:6px;border-radius:4px;background:#f4f3f7;max-height:12rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.cop-tools li::marker{font-weight:650;color:var(--violet)}
+.cop-tools li p{margin:0;color:var(--muted)}
+.cop-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:8px 12px;border:none;padding:0;margin:12px 0}
+.cop-values legend,.cop-value label{font-weight:600}
+.cop-value{display:grid;gap:3px;align-content:start}
+.cop-value input{min-width:0;width:100%;padding:6px 8px;font:inherit;color:var(--ink);background:#fff;border:1px solid #a4b8ae;border-radius:4px}
+.cop-value small{color:#42574a}
+.cop-value input[aria-invalid=true]{border-color:#94402b}
+.cop-confirm{display:flex;align-items:flex-start;gap:7px;margin:10px 0 3px}
+.cop-confirm input{flex:none;accent-color:var(--violet);margin-top:3px}
+.cop-warning{color:#853e28}
+.cop-wait{background:#f6f1e5}
+.cop-versions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+.cop-version{padding:8px;background:#f6f5f8;border-radius:5px}
+.cop-version h5,.cop-version h6{margin:5px 0 2px;font-size:12px}
+.cop-version p{margin:0}
+.cop-draft .cop-button:disabled{cursor:not-allowed}
+.cop-card input:focus-visible{outline:3px solid #8770b2;outline-offset:2px}
+@media(max-width:760px){.cop-card{padding:10px}.cop-button,.cop-history,.cop-feedback summary,.cop-reactions label{min-height:34px}.cop-field select{width:100%}}

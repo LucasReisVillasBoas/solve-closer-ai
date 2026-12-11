@@ -1,0 +1,36 @@
+{
+  "name": "solve-mesa-conversas",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "start": "node scripts/start-server.mjs",
+    "supabase:local": "node scripts/local-supabase.mjs",
+    "sync:local": "node --env-file=.env.development.local scripts/sync-mirror.mjs --initial",
+    "check:local": "npm run lint && npm run typecheck && npm run build && npm run test:ci && npm run test:e2e && npm run security:check",
+    "preview": "vite preview",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test:ci": "node --experimental-strip-types --experimental-test-isolation=none --test tests/governance-supabase-only.test.mjs tests/request-access.test.mjs tests/production-server.test.mjs tests/local-supabase-auth.test.mjs tests/deployment.test.mjs tests/github-secrets-access.test.mjs tests/fila.test.mjs tests/hubspot.test.mjs tests/supabase-store.test.mjs tests/checkpoint.test.mjs tests/governance-capture.test.mjs tests/governance-remote.test.mjs tests/governance-journal.test.mjs tests/governance-integration.test.mjs tests/governance-queue.test.mjs tests/governance-architecture.test.mjs tests/copilot-history.test.mjs tests/copilot-turn-history.test.mjs tests/copilot-long-history.test.mjs tests/copilot-model.test.mjs tests/copilot-draft-values.test.mjs tests/copilot-negotiation.test.mjs tests/copilot-negotiation-replay.test.mjs tests/copilot-api.test.mjs tests/hubspot-progressive.test.mjs tests/copilot-import.test.mjs tests/live-feed.test.mjs tests/live-copilot.test.mjs tests/desk-session.test.mjs supabase/tests/espelho-worker.test.mjs",
+    "worker:copiloto": "node scripts/run-live-copilot.mjs",
+    "test:e2e": "node --test --test-concurrency=1 tests/jornada.test.mjs tests/configuracoes-ui.test.mjs tests/governance-ui.test.mjs tests/copilot-ui.test.mjs",
+    "security:check": "node scripts/check-build.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "playwright": "1.65.1",
+    "eslint": "9.39.5",
+    "typescript-eslint": "8.74.0",
+    "libsodium-wrappers": "0.8.4"
+  }
+}

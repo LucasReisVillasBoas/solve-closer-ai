@@ -1,0 +1,7 @@
+**
+!server/
+!server/*.mjs
+!shared/
+!shared/*.mjs
+!scripts/
+!scripts/run-live-copilot.mjs

@@ -1,0 +1,10 @@
+/* Base provisória para a tela de referência. Substituir pelos tokens aprovados. */
+:root {
+  --action-bg: #164c67;
+  --action-fg: #fff;
+  --surface: #fff;
+  --text: #172630;
+  --focus: #774600;
+  --control-radius: 0.375rem;
+  --control-gap: 0.5rem;
+}

@@ -22,3 +22,9 @@ enabled = false
 
 [analytics]
 enabled = false
+
+[functions.solve-hubspot-webhook]
+verify_jwt = false
+
+[functions.solve-mirror-worker]
+verify_jwt = false

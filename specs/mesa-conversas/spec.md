@@ -1,0 +1,14 @@
+# Critérios de aceite de Conversas
+
+Estes critérios cobrem a demonstração em `/?demo=1`. O identificador estável do caso associa linha, histórico e ficha. Cada caso traz nome, iniciais, cor, situação de espera, imóvel, unidade, processo, equipe responsável, saldo numérico ou nulo, vencimento textual ou nulo e próximo passo. Cada interação tem direção ou tipo de nota, horário local e texto. A fixture versionada define a ordem das interações. Sua origem histórica é `clientes/solve/prototipo/mesa.js`. [Dados dos quatro casos](../../src/features/conversas/data.ts) · [Integração HubSpot](../hubspot-conversas/spec.md)
+
+| Pacote | Ao usar a mesa | Resultado verificável |
+|---|---|---|
+| AC-01 · Abrir | Abrir a mesa em desktop | Marina inicia selecionada, o resumo mostra 4 / 2 / 2 e a nota das 09:38 identifica a equipe. |
+| AC-02 · Alternar | Selecionar Marina, Rafael, Sofia e André | Os históricos têm 4, 3, 2 e 2 interações respectivamente. A última interação de Rafael tem prévia de nota. O histórico abre no final e cada mensagem identifica autor e hora. |
+| AC-03 · Localizar | Buscar por nome, imóvel, unidade ou processo e combinar com a situação | Acentos e caixa não afetam a busca. Preservar a seleção e a leitura se a linha continuar visível. Quando ela sair da lista, exibir o primeiro resultado. A lista vazia permite limpar busca e filtros e devolve o foco à busca. |
+| AC-04 · Consultar | Abrir as fichas e seguir o link do playbook | Cada caso apresenta sua próxima ação, identificação, closer e saldo. Marina tem R$ 4.800,00 e Sofia R$ 3.200,00. Para os demais, exibir “A conferir” e “Sem simulação vigente”. O distribuível abre “Playbook demonstrativo · Mesa de negociação”. Com `SOLVE_PLAYBOOK_PATH` apontando para o arquivo canônico, o servidor local abre “Playbook operacional Cross · Solve” com suas nove imagens incorporadas. |
+| AC-05 · Navegar | Usar mouse, toque e teclado em 1366, 1024 e 390 px | A ficha está à vista a partir de 1200 px e vira painel abaixo desse limite. Até 760 px o fluxo começa na fila. Verificar foco de abertura, Tab e Shift+Tab, Escape, fundo e retorno à linha. Cobrir também 760/761 e 1199/1200 px. |
+| AC-06 · Distribuir | Gerar e servir o build | Abrir no loopback com scripts, CSS, fonte, logo e playbook locais. Conferir o título do documento, a política de conteúdo e a ausência de chamadas externas durante a jornada. |
+
+AC-01 introduz a tela e os dados. AC-02 habilita AC-03 e AC-04. AC-05 usa a ficha de AC-04. AC-06 integra a suíte de produto e o verificador do kit. O plano histórico da migração foi registrado em `clientes/solve/PLANO_MIGRACAO_VITE_REACT_AI_KIT.md`. A jornada atual verifica seleção, histórico, ficha, navegação responsiva e abertura do playbook da demonstração. [Jornada da mesa](../../tests/jornada.test.mjs) · [Verificação do build](../../scripts/check-build.mjs)

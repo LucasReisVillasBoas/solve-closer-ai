@@ -1,0 +1,22 @@
+@import "./tokens.css";
+.ds-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--control-gap);
+  min-block-size: 2.75rem;
+  padding-inline: 1rem;
+  border: 1px solid var(--action-bg);
+  border-radius: var(--control-radius);
+  color: var(--action-fg);
+  background: var(--action-bg);
+  font: inherit;
+  cursor: pointer;
+}
+.ds-button[data-tone="secondary"] {
+  color: var(--text);
+  background: var(--surface);
+}
+.ds-button:hover:enabled { text-decoration: underline; }
+.ds-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.ds-button:disabled { opacity: .65; cursor: default; }
