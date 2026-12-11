@@ -3,6 +3,10 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {deploymentFetch} from './deployment-http.mjs';
 
+// Reviewed adjacent schema history; this pair lacks the usual v2_test_ name prefix.
+// Only comment-only references are generated, never the remote SQL statements.
+const reviewedExternal=new Map([['20261211141222','sales_copilot_tool_memory']]);
+
 // O projeto é compartilhado com a área v2-test. Seus registros já aplicados são
 // referências de histórico para o CLI. O arquivo transitório contém só comentário.
 export async function reconcileMigrations(env,{directory=resolve('supabase/migrations'),transport=deploymentFetch}={}) {
@@ -18,7 +22,8 @@ export async function reconcileMigrations(env,{directory=resolve('supabase/migra
   const present=new Set((await readdir(directory)).map(file=>/^(\d+)_.*\.sql$/.exec(file)?.[1]).filter(Boolean));
   const missing=rows.filter(row=>!present.has(row.version));
   for(const row of missing) {
-    if(!/^\d{12,20}$/.test(row.version)||!/^v2_test_[a-z0-9_]{1,100}$/.test(row.name||''))
+    const reviewed=reviewedExternal.has(row.version) && reviewedExternal.get(row.version)===row.name;
+    if(typeof row.name!=='string' || !/^\d{12,20}$/.test(row.version)||(!/^v2_test_[a-z0-9_]{1,100}$/.test(row.name) && !reviewed))
       throw new Error('Há uma migração fora do histórico da mesa. Atualize o repositório antes de publicar.');
   }
   for(const row of missing) {
