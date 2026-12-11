@@ -3,6 +3,7 @@ ENV NODE_ENV=production SOLVE_RUNTIME=production SOLVE_STORAGE=supabase
 WORKDIR /app
 COPY server/ ./server/
 COPY shared/ ./shared/
+COPY supabase/functions/_shared/message-identity.mjs ./supabase/functions/_shared/message-identity.mjs
 COPY scripts/run-live-copilot.mjs ./scripts/run-live-copilot.mjs
 USER node
 CMD ["node","scripts/run-live-copilot.mjs"]

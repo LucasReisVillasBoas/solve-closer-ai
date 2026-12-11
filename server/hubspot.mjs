@@ -1,4 +1,5 @@
 import { compareMessages, isCloserReply } from '../shared/customer-turns.mjs';
+import {participantLabel} from '../supabase/functions/_shared/message-identity.mjs';
 import { createQueuePages, queueFilters, QueueError } from './hubspot-queue-pages.mjs';
 export { localRequest } from './request-access.mjs';
 import { localRequest } from './request-access.mjs';
@@ -32,7 +33,7 @@ function results(page) {
 }
 
 function participantName(person) {
-  return person?.name?.trim() || person?.deliveryIdentifier?.value || '';
+  return participantLabel(person);
 }
 
 function visibleEvents(page, accountId) {
@@ -359,7 +360,7 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
       const author = (await label(sender)) || (kind === 'in' ? 'Contato' : 'Equipe');
       // HubSpot actors L (Customer Agent) and B (bot) identify the public sender.
       const automaticActor = /^[LB]-[A-Za-z0-9_-]+$/.test(sender?.actorId || event.createdBy || '');
-      const automated = kind === 'out' && (automaticActor || !isCloserReply({kind,author}));
+      const automated = kind === 'out' && (automaticActor || !isCloserReply({kind,author,text:body(event)}));
       messages.push({ id: String(event.id), createdAt: timestamp(event.createdAt), kind, author,
         text: body(event), ...(Array.isArray(event.attachments) && event.attachments.length ? {hasAttachment:true} : {}),
         ...(automated ? {automated:true} : {}) });

@@ -4,6 +4,8 @@ interface TurnMessage {
   kind: 'in' | 'out' | 'note';
   author?: string;
   automated?: boolean;
+  text?: string;
+  actorId?: string;
 }
 
 interface CustomerTurn {
@@ -13,5 +15,6 @@ interface CustomerTurn {
 }
 
 export function isCloserReply(message: TurnMessage): boolean;
+export function isAutomatedOutgoing(message: TurnMessage): boolean;
 export function compareMessages(a: TurnMessage, b: TurnMessage): number;
 export function customerTurns(orderedMessages: readonly TurnMessage[]): CustomerTurn[];

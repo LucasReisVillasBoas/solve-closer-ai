@@ -5,3 +5,7 @@
 !shared/*.mjs
 !scripts/
 !scripts/run-live-copilot.mjs
+!supabase/
+!supabase/functions/
+!supabase/functions/_shared/
+!supabase/functions/_shared/message-identity.mjs

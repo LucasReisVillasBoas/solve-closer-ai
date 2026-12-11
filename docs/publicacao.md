@@ -38,7 +38,7 @@ Após validar e enviar o código para `main`, o workflow executa esta sequência
 
 Somente as execuções de promoção gravam no ambiente produtivo. A exclusividade `solve-producao` coordena o workflow principal e a operação manual de banco. Se `main` avançar durante uma execução, a revisão antiga é impedida de publicar a aplicação e a execução nova deve completar a promoção. Falhas de migração, configuração, build ou healthcheck interrompem a sequência e aparecem no GitHub Actions.
 
-A sincronização periódica usa o agendador do Supabase. O workflow auxiliar de captura serve para acionamento manual. O plano gratuito do Render pode suspender a mesa por inatividade e tem retomada a frio. A geração das sugestões ocorre sob demanda no cartão da closer. Os consumos de Supabase, G4OS, HubSpot e GitHub seguem as respectivas franquias e condições das contas.
+A sincronização periódica usa o agendador do Supabase. O workflow auxiliar de captura serve para acionamento manual. O plano gratuito do Render pode suspender a mesa por inatividade e tem retomada a frio. Na conversa aberta e visível, o bloco ativo gera a orientação automaticamente após estabilizar as entradas; a mesa consulta primeiro a versão salva. O histórico continua sob demanda. Não há geração por serviço dedicado para conversas não abertas nesta demonstração gratuita. Os consumos de Supabase, G4OS, HubSpot e GitHub seguem as respectivas franquias e condições das contas.
 
 ## Recuperação e pendências
 

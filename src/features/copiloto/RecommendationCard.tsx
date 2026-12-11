@@ -18,11 +18,11 @@ interface Props {
   onEarlier?: () => void;
 }
 
-export function RecommendationCard({threadId, messageId, messageCount, automatic, scheduled=false, watch=false, historyStart, onEarlier}: Props) {
+export function RecommendationCard({threadId, messageId, messageCount, automatic, historyStart, onEarlier}: Props) {
   const endpoint = '/api/copilot/threads/' + encodeURIComponent(threadId) + '/messages/' + encodeURIComponent(messageId) + '/recommendation';
   const [run, setRun] = useState<Recommendation | null>(null);
   const [requested, setRequested] = useState(0);
-  const [stage, setStage] = useState<'idle' | 'reading' | 'context_loading' | 'generating' | 'available' | 'error'>('idle');
+  const [stage, setStage] = useState<'idle' | 'reading' | 'context_loading' | 'generating' | 'error'>('idle');
   const [error, setError] = useState('');
   const [coveredStart, setCoveredStart] = useState('');
   const completedRequest = useRef(-1);
@@ -32,38 +32,10 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
     if (hasResult && completedRequest.current === requested) return;
     if (!automatic && !requested) { setStage('idle'); return; }
     const controller = new AbortController();
-    let poll: number | undefined;
-    let remaining = 15;
     function pending(status: PendingStatus) { if (!controller.signal.aborted) setStage(status); }
-    // No espelho, a geração é agendada pela entrada. A mesa acompanha a versão salva.
-    async function readScheduled() {
-      try {
-        const result = await requestRecommendation(endpoint, controller.signal, undefined, pending);
-        if (controller.signal.aborted) return;
-        if (result) {
-          completedRequest.current = requested;
-          setCoveredStart(historyStart);
-          setStage('idle');
-          setRun(result);
-          return;
-        }
-        if (!watch) {
-          setStage('available');
-        } else if (--remaining > 0) {
-          setStage('generating');
-          poll = window.setTimeout(readScheduled,3000);
-        } else {
-          setError('A orientação ainda não está disponível. Você pode solicitar outra tentativa.');
-          setStage('error');
-        }
-      } catch (reason) {
-        if (!controller.signal.aborted) {setError(errorMessage(reason)); setStage('error');}
-      }
-    }
     const timer = window.setTimeout(async () => {
       setStage('reading');
       setError('');
-      if (scheduled && !requested) {void readScheduled(); return;}
       try {
         let result = await requestRecommendation(endpoint, controller.signal, undefined, pending);
         if (controller.signal.aborted) return;
@@ -83,14 +55,13 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
           setStage('error');
         }
       }
-    }, requested || scheduled ? 0 : 2000);
-    return () => { window.clearTimeout(timer); window.clearTimeout(poll); controller.abort(); };
-  }, [endpoint, automatic, scheduled, watch, requested, hasResult, historyStart]);
+    }, requested ? 0 : 2000);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [endpoint, automatic, requested, hasResult, historyStart]);
 
   const ask = () => { setStage('reading'); setRequested(n => n + 1); };
-  if (!run && (stage === 'available' || (!automatic && stage === 'idle'))) return <div className="cop-on-demand">
-    <button className="cop-history" onClick={ask}>{stage === 'available' ? 'Solicitar orientação para este bloco' :
-      messageCount > 1 ? `Ver orientação para as ${messageCount} mensagens` : 'Ver orientação desta entrada'}</button>
+  if (!run && !automatic && stage === 'idle') return <div className="cop-on-demand">
+    <button className="cop-history" onClick={ask}>{messageCount > 1 ? `Ver orientação para as ${messageCount} mensagens` : 'Ver orientação desta entrada'}</button>
     <VersionComparison endpoint={endpoint}/>
   </div>;
   const coveredMessages = run?.turnMessageIds?.length ?? messageCount;

@@ -72,10 +72,12 @@ test('sair da conversa cancela a repetição programada', async t => {
   assert.deepEqual(requests,[{method:'GET',body:null}]);
 });
 
-test('no espelho agendado, 202 e 204 consultam a versão sem solicitar uma geração', async t => {
-  const {page,requests} = await open(t,[preparing(),{status:204}],{mirror:true});
-  await page.getByRole('button',{name:'Solicitar orientação para este bloco'}).waitFor();
-  assert.deepEqual(requests.map(r=>r.method),['GET','GET']);
+test('no espelho sem orientação, gera automaticamente e acompanha o 202 de geração concorrente', async t => {
+  const generating = {status:202,json:{status:'generating',retryAfterMs:500}};
+  const {card,requests} = await open(t,[{status:204},generating,{json:recommendation}],{mirror:true});
+  await card.getByRole('status').filter({hasText:'Preparando orientação com o G4OS…'}).waitFor();
+  await card.getByText(recommendation.draft,{exact:true}).waitFor();
+  assert.deepEqual(requests,[{method:'GET',body:null},{method:'POST',body:{}},{method:'POST',body:{}}]);
 });
 
 test('perda de permissão durante a recuperação encerra a repetição e apresenta o erro', async t => {

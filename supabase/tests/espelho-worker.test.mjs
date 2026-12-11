@@ -43,6 +43,14 @@ test('sincroniza IDs opacos com dois-pontos sem rejeitar a conversa inteira',asy
  assert.equal(h.writes.find(([op])=>op==='page')[1].messages[0].projection.id,m.id);
  assert.equal(batch(JSON.stringify([{...e,messageId:m.id}]),cfg)[0].messageId,m.id);
 });
+
+test('espelho marca o lembrete do número WhatsApp como automático sem depender de ator de bot',async()=>{
+ const m={id:'reminder:1',createdAt:thread.createdAt,channelAccountId:'22',type:'MESSAGE',direction:'OUTGOING',
+  text:'Olá! Não esquecemos o seu caso. Sua consultora já vai te atender por aqui. Obrigado pela paciência!',senders:[{deliveryIdentifier:{type:'HS_PHONE_NUMBER',value:'+5511999990000'}}]};
+ const h=harness(url=>url.pathname.endsWith('/101')?Response.json(thread):Response.json({results:[m]}));
+ await executeJob(job,cfg,h.deps);
+ assert.equal(h.writes.find(([op])=>op==='page')[1].messages[0].projection.automated,true);
+});
 test('consulta somente a thread autorizada, guarda original, nota e mídia integral e registra transporte sem conteúdo',async()=>{
  const m={id:'m1',createdAt:thread.createdAt,channelAccountId:'22',type:'COMMENT',senders:[{name:'Teste'}],
    text:'parcial',truncationStatus:'TRUNCATED',attachments:[{type:'FILE',fileId:123,name:'demo.pdf'}]};

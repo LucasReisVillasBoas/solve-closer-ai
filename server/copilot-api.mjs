@@ -183,6 +183,10 @@ export function createCopilotMiddleware({ resolveHistory, environment, transport
       if(res.statusCode===202)res.setHeader('Retry-After','2');
       res.end(result ? JSON.stringify(result) : undefined);
     } catch (e) {
+      if(e?.code==='in_progress') {
+        res.statusCode=202;res.setHeader('Retry-After','2');
+        return res.end(JSON.stringify({status:'generating',retryAfterMs:1500}));
+      }
       // Only domain errors from the authorization, history and model contracts are returned.
       const expected = Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 && typeof e.code === 'string';
       res.statusCode = expected ? e.status : (Number.isInteger(e?.status) && e.status >= 400 && e.status < 600 ? e.status : 503);

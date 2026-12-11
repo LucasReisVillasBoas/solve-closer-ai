@@ -225,8 +225,8 @@ test('duas instâncias SQLite reservam uma única geração e retomam a tentativ
     const pending = request(first.handler);
     await gate;
     const busy = await request(second.handler);
-    assert.equal(busy.status, 409);
-    assert.equal(busy.body.code, 'in_progress');
+    assert.equal(busy.status, 202);
+    assert.deepEqual(busy.body,{status:'generating',retryAfterMs:1500});
     release();
     assert.equal((await request(second.handler)).body.id, (await pending).body.id);
     assert.equal(second.calls.length, 0);

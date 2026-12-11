@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {sha} from './mirror-signature.mjs';
+import {isAutomatedOutgoing,participantLabel} from './message-identity.mjs';
 
 const root='https://api.hubapi.com';
 const conv='/conversations/v3/conversations/';
@@ -85,13 +86,13 @@ export async function executeJob(job,cfg,{write,fetchImpl,storeStream,copyStream
   } else page={results:[]};
   const actors=new Map();
   async function name(actor){
-    if(actor?.name)return actor.name;
-    if(!/^[A-Z]-[\w-]+$/.test(actor?.actorId||''))return '';
+    if(actor?.name?.trim())return actor.name.trim();
+    if(!/^[A-Z]-[\w-]+$/.test(actor?.actorId||''))return participantLabel(actor);
     if(!actors.has(actor.actorId)){
       try{actors.set(actor.actorId,(await get('actors.get',conv+'actors/'+actor.actorId)).name||'');}
       catch(e){if(e.status!==404)throw e;actors.set(actor.actorId,'');}
     }
-    return actors.get(actor.actorId);
+    return participantLabel(actor,actors.get(actor.actorId));
   }
   let contact=null;const messages=[];
   for(const original of page.results){
@@ -140,7 +141,7 @@ export async function executeJob(job,cfg,{write,fetchImpl,storeStream,copyStream
     const kind=original.type==='COMMENT'?'note':original.type==='MESSAGE'&&original.direction==='INCOMING'?'in':original.type==='MESSAGE'&&original.direction==='OUTGOING'?'out':null;
     if(kind&&!original.archived){
       const sender=original.senders?.[0],author=await name(sender)||(kind==='in'?'Contato':'Equipe');
-      const automated=kind==='out'&&(/^[LB]-/.test(sender?.actorId||original.createdBy||'')||author.trim().toLowerCase()==='assistente solve cross');
+      const automated=isAutomatedOutgoing({kind,author,text:raw.originalContent?.text||original.text,actorId:sender?.actorId||original.createdBy});
       projection={id:original.id,kind,createdAt:iso(original.createdAt),author,text:raw.originalContent?.text||original.text||(media.length?'Mensagem com anexo':'Mensagem sem texto'),
         ...(automated?{automated:true}:{}),...(media.length?{attachments:media.map(({object,...visible})=>visible)}:{})};
       if(!contact&&!cp.after)contact=kind==='in'?await name(sender):kind==='out'?await name(original.recipients?.[0]):null;

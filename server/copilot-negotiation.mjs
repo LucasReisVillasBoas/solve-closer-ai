@@ -48,8 +48,23 @@ function monthlyCap(lines){
   return last;
 }
 
+function disputesCharge(line) {
+  const charge=/cobranc|cobrad[oa]|debito|divida/.test(line);
+  return (charge||/parcelas?|cotas?/.test(line)) &&
+    (/nao (?:reconheco|concordo|devo)|contest|indevid|(?:estou|estamos|acredito estar) em dia/.test(line) ||
+      (charge&&/por\s?que|qual (?:a )?(?:origem|razao)|qual (?:o )?motivo|de onde (?:vem|veio)/.test(line)));
+}
+
 export function negotiation(prefix) {
-  const active=prefix.mensagens.filter(m=>m.noBloco).map(m=>plain(m.texto));
+  const customerEntries=prefix.mensagens.filter(m=>m.noBloco&&m.de==='cliente');
+  const customerBlock=customerEntries.map(m=>plain(m.texto));
+  const disputeAt=customerBlock.findLastIndex(disputesCharge);
+  const later=disputeAt<0?[]:customerBlock.slice(disputeAt+1);
+  // A greeting or request for a faster reply keeps the dispute open. A subsequent
+  // concrete request must still reach the payment, offer, signature or other route.
+  const nextRequest=later.findIndex(line=>/segunda via|\b(?:paguei|assinei|aceito|recuso|escolho)\b|mudei de ideia|mudando de assunto|outr[oa] (?:duvida|assunto|pedido)/.test(line) ||
+    /(?:quero|preciso|gostaria|pode|envie|manda|mande|enviei|segue|posso|como|onde).{0,50}(?:boleto|comprovante|parcelar|parcelamento|proposta|desconto|excecao|assinar|assinatura|minuta)/.test(line));
+  const active=nextRequest<0?customerBlock:later.slice(nextRequest);
   const lines=prefix.mensagens.filter(m=>m.de==='cliente').map(m=>plain(m.texto));
   const out=prefix.mensagens.filter(m=>m.de==='equipe'&&!m.automatico).map(m=>plain(m.texto));
   const lastOut=out.at(-1)||'', all=lines.join(' '), block=active.join(' ');
@@ -65,6 +80,20 @@ export function negotiation(prefix) {
   const wait=/aguard|assim que|(?:te |eu )(?:aviso|retorno)|quando (?:receber|tiver) (?:o )?retorno|esta (?:conferindo|verificando)|em analise|encaminhei|vou (?:verificar|conferir|consultar)/.test(lastOut);
   const ack=/^(?:[\s,.!?]*(?:ok|certo|entendi|obrigad[oa]|perfeito|tudo bem|combinado|vou aguardar|aguardo|to aguardando|esta bem|sim)[\s,.!?]*)+$/;
   const file=prefix.mensagens.some(m=>m.noBloco&&m.hasAttachment);
+  if(disputeAt>=0 && nextRequest<0 &&
+    !/segunda via|comprovante|parcelar|pedir (?:uma )?excecao|quero negociar|quero (?:um |o )?parcelamento|cotas? (?:normais|futuras)|processo judicial/.test(customerBlock.slice(disputeAt).join(' '))) {
+    const urgent=/urgen|pressa|preciso de (?:uma? )?(?:resposta|retorno) (?:agora|rapido)/.test(block);
+    const relatedFile=customerEntries.slice(disputeAt).some(m=>m.hasAttachment);
+    const draft=(urgent?'Entendo a urgência. ':'')+'Vou conferir a origem das cobranças e os meses a que elas se referem no extrato do imóvel. Depois te explico o que encontrei.';
+    return caseCard('contestacao_cobranca',draft,
+      'A pessoa questiona a origem da cobrança. A alegação de estar em dia precisa ser comparada com as competências e os registros. Evite assumir dívida, acordo ou crédito.',
+      [deal,...(relatedFile?[receipt]:[])],['Localize o negócio e confira o vínculo com a unidade. Compare as competências e as parcelas cobradas com o extrato e, se houver acordo, com a planilha vigente.',
+        ...(relatedFile?['Confira o conteúdo do arquivo recebido e a qual parcela ele se refere.']:[]),
+        'Se houver divergência de crédito, solicite conciliação ao Financeiro. Explique quais lançamentos deram origem à cobrança após conferir as fontes.'],
+      closer('Explicar quais competências compõem a cobrança ou retornar com a divergência apurada.'),
+      {match:urgent?/^(?=.*urgen)(?=.*(?:confer|verific|consult))(?=.*cobranc)(?=.*(?:meses|periodos|competencias|extrato))[^?]+$/:/^(?=.*(?:confer|verific|consult))(?=.*cobranc)(?=.*(?:meses|periodos|competencias|extrato))[^?]+$/,
+        checks:{[deal]:'Confira unidade e negócio no HubSpot, competências, parcelas e extrato. Verifique se existe acordo vinculado e, nesse caso, a quais parcelas se referem as cobranças.'}});
+  }
   if(/(?:mensagem|resposta) automatica|nao (?:posso|podemos|consigo) (?:atender|responder)|nao (?:estou|estamos) disponive|(?:estou|estamos) (?:ausente|indisponivel|em atendimento)|agradec(?:o|emos) (?:a |o |sua |seu )?(?:mensagem|contato)/.test(intent) &&
     /(?:retorn|respon|contato).{0,55}(?:possivel|breve|em seguida|assim que)|assim que.{0,40}(?:retorn|respon)|fora do (?:horario|expediente)/.test(intent)&&!/[?]/.test(intent))
     return caseCard('retorno_cliente',null,'O contato informou indisponibilidade por resposta automática e indicou que retornará.',[],['Aguarde o retorno humano antes de iniciar uma proposta.'],client('Retomar quando o contato responder pessoalmente.'));

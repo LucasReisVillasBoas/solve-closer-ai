@@ -1,4 +1,4 @@
-import { customerTurns, isCloserReply } from '../shared/customer-turns.mjs';
+import { customerTurns, isCloserReply, isAutomatedOutgoing } from '../shared/customer-turns.mjs';
 import { negotiation } from './copilot-negotiation.mjs';
 import {continuityAnchors} from './conversation-continuity.mjs';
 
@@ -142,7 +142,7 @@ export function conversationPrefix(messages,targetId,partial,secrets=[],turnMess
   }
   return {historicoParcial:incomplete,quantidadeNoBloco:current.length,
     mensagens:eligible.filter(m=>selected.has(m.id)).map(m=>({de:m.kind==='in'?'cliente':'equipe',
-      texto:selected.get(m.id),noBloco:active.has(m.id),alvo:m===target,...(m.automated===true&&m.kind==='out'?{automatico:true}:{}),
+      texto:selected.get(m.id),noBloco:active.has(m.id),alvo:m===target,...(isAutomatedOutgoing(m)?{automatico:true}:{}),
       ...(m.hasAttachment===true || (Array.isArray(m.attachments)&&m.attachments.length)?{hasAttachment:true}:{})}))};
 }
 

@@ -31,6 +31,15 @@ test('recupera o bloco completo sem resposta futura nem nota e valida alteraçõ
  fixture.deny();await assert.rejects(context.valid(),{code:'access'});
 });
 
+test('leitura ao vivo reúne contestação e urgência atravessando lembrete pelo telefone do canal',async()=>{
+ const reminder=message('2','OUTGOING',{text:'Olá! Não esquecemos o seu caso. Sua consultora já vai te atender por aqui. Obrigado pela paciência!',senders:[{deliveryIdentifier:{type:'HS_PHONE_NUMBER',value:'+5511999990000'}}]});
+ const events=[entries[0],message('1','INCOMING',{text:'Por que recebi cobrança se estou em dia?'}),reminder,message('3','INCOMING',{text:'Estou com urgência por favor'})];
+ const context=await loadHubSpotTurn(connection,'123','3',async url=>url.pathname.endsWith('/123')?Response.json(thread):Response.json({results:events}));
+ assert.deepEqual(context.turnMessageIds,['1','3']);
+ assert.equal(context.messages.find(message=>message.id==='2').automated,true);
+ assert.equal(await context.valid(),true);
+});
+
 test('aceita identificadores opacos do HubSpot com dois-pontos e codifica chamadas de conteúdo original',async()=>{
  const id='msg:exemplo-1',paths=[];
  const transport=async(url)=>{
@@ -59,6 +68,7 @@ test('continua paginação até a fronteira do bloco, recusa ciclo e pedido anti
  let cycle=false;const calls=[];
  const transport=async(url)=>{
    if(url.pathname.endsWith('/123'))return Response.json(thread);
+   if(url.pathname.includes('/actors/'))return Response.json({name:'Pessoa de teste'});
    const after=url.searchParams.get('after');calls.push(after);
    return Response.json(after?{results:[entries[0]],...(cycle?{paging:{next:{after:'older'}}}:{})}:
      {results:entries.slice(1,3),paging:{next:{after:'older'}}});
@@ -69,6 +79,14 @@ test('continua paginação até a fronteira do bloco, recusa ciclo e pedido anti
  cycle=true;await assert.rejects(loadHubSpotTurn(connection,'123','2',transport),{code:'context_unavailable'});
  const wrong=async()=>Response.json({...thread,inboxId:'99'});
  await assert.rejects(loadHubSpotTurn(connection,'123','2',wrong),{code:'access'});
+});
+
+test('autor do lembrete resolvido pela API de atores preserva o mesmo bloco',async()=>{
+ const reminder=message('2','OUTGOING',{text:'Olá! Não esquecemos o seu caso. Sua consultora já vai te atender por aqui. Obrigado pela paciência!',senders:[{actorId:'A-99'}]});
+ const events=[entries[0],entries[1],reminder,message('3','INCOMING',{text:'Estou com urgência'})];
+ const context=await loadHubSpotTurn(connection,'123','3',async url=>url.pathname.endsWith('/123')?Response.json(thread):
+  url.pathname.includes('/actors/')?Response.json({name:url.pathname.endsWith('/A-99')?'+5511999990000':'Pessoa de teste'}):Response.json({results:events}));
+ assert.deepEqual(context.turnMessageIds,['1','3']);assert.equal(context.messages.find(message=>message.id==='2').automated,true);
 });
 
 test('revalida texto e exclusão em página antiga e o original de texto truncado',async()=>{

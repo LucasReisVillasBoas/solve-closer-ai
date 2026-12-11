@@ -1,7 +1,8 @@
 // A normalização do HubSpot e a mesa usam a mesma fronteira de resposta pública.
+import {isAutomatedOutgoing} from '../supabase/functions/_shared/message-identity.mjs';
+export {isAutomatedOutgoing};
 export function isCloserReply(message) {
-  return message.kind === 'out' && !message.automated
-    && message.author?.trim().toLowerCase() !== 'assistente solve cross';
+  return message.kind === 'out' && !isAutomatedOutgoing(message);
 }
 
 export function compareMessages(a, b) {

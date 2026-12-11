@@ -109,7 +109,6 @@ async function openFixture(t, mobile = false, holdModel = false, conversation = 
   t.after(() => assert.deepEqual(unexpected,[]));
   await page.goto(origin + '/#mesa');
   return {page,calls,setMissing:v=>{missingModel=v;},release:release.resolve,
-    saveRun(id){runs.set('12:'+id,{...structuredClone(initial),id:'run-'+id});},
     notify(kind) {
       eventId++;
       for(const res of clients) res.write('id: '+eventId+'\nevent: change\ndata: '+JSON.stringify({threadId:'12',kind})+'\n\n');
@@ -191,11 +190,11 @@ test('reavalia apenas o turno solicitado depois da ampliação do histórico e m
 });
 
 test('celular exige abrir a conversa; falha de configuração tem recuperação e conversa respondida ou encerrada fica sob demanda', async t => {
-  const {page,calls,setMissing} = await openFixture(t,true);
+  const {page,calls,setMissing} = await openFixture(t,true,false,history,false,true);
   setMissing(true);
   const first = page.locator('.row[data-id="12"]');
   await first.waitFor();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(2250);
   assert.equal(calls.length,0);
   await first.click();
   const card = page.getByRole('region',{name:'Orientação do copiloto'});
@@ -211,7 +210,7 @@ test('celular exige abrir a conversa; falha de configuração tem recuperação 
     await page.locator('.mobile-back').click();
     await page.locator('.row[data-id="'+id+'"]').click();
     await page.getByRole('button',{name:'Ver orientação desta entrada'}).first().waitFor();
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(2250);
     assert.equal(calls.length,count);
   }
 });
@@ -294,18 +293,27 @@ test('duas abas recebem SSE, mantêm avaliação em edição e recuperam a conve
   assert.ok(calls.every(c=>c.id==='20'));
 });
 
-test('o espelho consulta a orientação histórica uma vez e acompanha o novo bloco sem iniciar inferência na mesa',async t=>{
+test('no espelho visível a geração do bloco anterior é descartada quando chega outro bloco via SSE',async t=>{
   const messages = [...history];
-  const {page,calls,notify,saveRun} = await openFixture(t,false,false,messages,true,true);
-  await page.getByRole('button',{name:'Solicitar orientação para este bloco'}).waitFor();
-  assert.deepEqual(calls.map(c=>[c.method,c.id]),[['GET','3']]);
+  const {page,calls,notify,release} = await openFixture(t,false,true,messages,true,true);
+  const pending = await page.waitForRequest(r=>r.method()==='POST' && r.url().includes('/messages/3/recommendation'));
+  const cancelled = page.waitForEvent('requestfailed',{predicate:req=>req===pending});
   messages.push({...history[2],id:'5',text:'Recebi a confirmação.',createdAt:'2026-12-11T12:05:00Z'});
   notify('incoming');
   await page.getByText('Recebi a confirmação.',{exact:true}).waitFor();
-  await page.getByText('Preparando orientação com o G4OS…').waitFor();
-  saveRun('5');
-  await page.getByText(initial.draft,{exact:true}).waitFor();
-  assert.deepEqual(calls.map(c=>[c.method,c.id]),[['GET','3'],['GET','5'],['GET','5']]);
+  release();
+  await cancelled;
+  messages.push({...history[2],id:'6',text:'Tenho urgência na conferência.',createdAt:'2026-12-11T12:06:00Z'});
+  notify('incoming');
+  await page.getByText('Tenho urgência na conferência.',{exact:true}).waitFor();
+  const card = page.getByRole('region',{name:'Orientação do copiloto'});
+  await card.getByText(initial.draft,{exact:true}).waitFor();
+  assert.equal(await card.count(),1);
+  assert.equal(await page.getByRole('button',{name:'Ver orientação desta entrada'}).count(),1);
+  assert.deepEqual(calls.map(c=>[c.method,c.id]),[['GET','3'],['POST','3'],['GET','6'],['POST','6']]);
+  await page.reload();
+  await card.getByText(initial.draft,{exact:true}).waitFor();
+  assert.deepEqual(calls.slice(4).map(c=>[c.method,c.id]),[['GET','6']]);
 });
 
 const negotiation = {

@@ -15,3 +15,8 @@
 !shared
 !scripts
 !scripts/start-server.mjs
+supabase/**
+!supabase/
+!supabase/functions/
+!supabase/functions/_shared/
+!supabase/functions/_shared/message-identity.mjs

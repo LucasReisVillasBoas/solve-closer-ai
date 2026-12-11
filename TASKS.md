@@ -1,5 +1,15 @@
 # Solve Cross · tarefas do copiloto consultivo
 
+## Geração automática do bloco ativo · 11/12/2026
+
+- Reproduzidas duas causas no caso informado: o lembrete pelo número do WhatsApp era classificado como resposta humana, dividindo o pedido; e a interface de espelho aguardava um worker ausente, em vez de gerar a orientação ao receber HTTP 204.
+- A conversa aberta e visível gera o bloco ativo automaticamente após estabilizar as entradas. Consulta primeiro a versão salva e reutiliza a geração idempotente. Histórico e conversas não abertas ficam sem geração automática.
+- A classificação compartilhada reconhece o lembrete operacional pelo número do canal, além da identidade de bot. Frontend, prefixo, leitura ao vivo e espelho usam a mesma regra. A resposta humana continua encerrando o bloco.
+- A contestação de cobranças e a urgência têm prioridade sobre os dados antigos da triagem. A orientação pede conferir negócio, competências, parcelas e acordo se existir, sem assumir dívida nem crédito. Uma geração concorrente retorna HTTP 202 e a mesa acompanha o andamento.
+- Política `consultivo-v6-bloco-ativo-2026-12-11`; versões e avaliações existentes permanecem preservadas. Regressões de agrupamento e de geração no espelho ficaram vermelhas antes da correção e passaram depois.
+
+[Contrato e aceites](specs/copiloto-consultivo/geracao-automatica-do-bloco.md)
+
 ## Continuidade do atendimento · 11/12/2026
 
 - Reproduzida a falha proposta anterior → duas saudações → resposta genérica. O histórico chegava ao modelo, mas a regra de saudação e sua contingência ignoravam o assunto anterior.
@@ -7,6 +17,8 @@
 - A janela de contexto preserva o último marco humano mesmo depois de muitas mensagens breves. Notas, mensagens futuras e nudges automáticos não substituem esse marco. Cifras históricas não são reapresentadas como vigentes.
 - Política `consultivo-v5-continuidade-2026-12-11`: as versões e os votos antigos são preservados; a nova geração usa a orientação contextual também quando o modelo exige contingência.
 - Regressão vermelha antes da correção e seis testes novos passaram, incluindo prioridade de etapa, primeira conversa, assunto novo e contingência. A consulta de versões retornou HTTP 202 → 200 com lista válida em produção; não foi confirmada falha no backend atual. A hipótese de cliente antigo aberto permanece apenas uma hipótese.
+- Publicada a revisão `4d6a070809ef872dd16f0c0edf201e49cd1fe5a4` pelo [workflow 48793924772](https://github.com/LucasReisVillasBoas/solve-closer-ai/actions/runs/48793924772), concluído com sucesso. Passaram 204 testes de backend e 40 de navegador, com zero falhas e um teste de backend não executado por depender do ambiente.
+- Na conversa real do exemplo, o G4OS gerou a orientação para as duas entradas com follow-up contextual, sem saudação genérica nem cifras históricas. Sugeriu consultar o negócio e preparar o acompanhamento. O GET recuperou o mesmo ID salvo; a comparação retornou duas versões e conservou a política anterior. O healthcheck confirmou o SHA publicado. Não houve envio nem mudança no CRM.
 
 [Contrato](specs/copiloto-consultivo/continuidade-do-atendimento.md)
 

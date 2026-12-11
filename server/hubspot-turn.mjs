@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
-import {compareMessages,customerTurns,isCloserReply} from '../shared/customer-turns.mjs';
+import {compareMessages,customerTurns,isCloserReply,isAutomatedOutgoing} from '../shared/customer-turns.mjs';
 import {ConnectionError} from './discovery.mjs';
+import {participantLabel} from '../supabase/functions/_shared/message-identity.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(status,code,message)=>new ConnectionError(status,code,message);
@@ -25,6 +26,17 @@ export async function loadHubSpotTurn(connection,threadId,messageId,transport) {
     try {return await response.json();}catch {throw fail(503,'context_unavailable','O HubSpot retornou um contexto inválido.');}
   }
   const path='threads/'+threadId;
+  const actors=new Map();
+  async function label(person) {
+    if(person?.name?.trim())return person.name.trim();
+    const id=person?.actorId;
+    if(!/^[A-Za-z]-[A-Za-z0-9_-]+$/.test(id||''))return participantLabel(person);
+    if(!actors.has(id))actors.set(id,get('actors/'+encodeURIComponent(id)).then(actor=>actor.name||'').catch(error=>{
+      if(error.code==='access'||error.code==='rate_limit')throw error;
+      return '';
+    }));
+    return participantLabel(person,await actors.get(id));
+  }
   function assertThread(thread) {
     if(String(thread?.id)!==threadId || thread.archived || String(thread.inboxId)!==connection.inboxId ||
       String(thread.originalChannelAccountId)!==connection.channelAccountId)throw fail(403,'access','A conversa não pertence à caixa autorizada.');
@@ -56,8 +68,8 @@ export async function loadHubSpotTurn(connection,threadId,messageId,transport) {
         originals.set(event.id,digest(text));
       }
       const kind=event.direction==='INCOMING'?'in':'out',sender=event.senders?.[0];
-      const author=sender?.name || (kind==='in'?'Contato':'Equipe');
-      const automated=kind==='out' && (/^[LB]-/.test(sender?.actorId||event.createdBy||'') || author.trim().toLowerCase()==='assistente solve cross');
+      const author=(await label(sender)) || (kind==='in'?'Contato':'Equipe');
+      const automated=isAutomatedOutgoing({kind,author,text,actorId:sender?.actorId||event.createdBy});
       rows.set(event.id,{id:event.id,kind,author,createdAt:new Date(event.createdAt).toISOString(),
         text:typeof text==='string'?text:(event.attachments?.length?'Mensagem com anexo':'Mensagem sem texto'),
         ...(automated?{automated:true}:{}),...(event.attachments?.length?{hasAttachment:true}:{})});
