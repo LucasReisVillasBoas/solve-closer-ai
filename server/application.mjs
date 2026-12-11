@@ -11,6 +11,7 @@ import { createAttachmentReader } from './mirror-attachment.mjs';
 import { createMirrorStatus } from './mirror-status.mjs';
 import { createMirrorWake } from './governance-realtime.mjs';
 import { createDeskSession } from './desk-session.mjs';
+import { createPeopleAdmin } from './people-admin.mjs';
 import { sharedCopilotStore } from './shared-copilot-store.mjs';
 import { localRequest } from './hubspot.mjs';
 import {createPublicAccess} from './request-access.mjs';
@@ -25,6 +26,7 @@ export function installApplication(server, { environment, env=environment(), gov
   if (env.SOLVE_RUNTIME==='production') server.middlewares.use(createPublicAccess(env.SOLVE_PUBLIC_ORIGIN));
   const session=createDeskSession({env,transport:governance.fetch});
   server.middlewares.use(session);
+  server.middlewares.use(createPeopleAdmin({env,transport:governance.fetch}));
   const mirror=createMirrorClient(env,governance.fetch);
   const checkpoint = createCheckpointMiddleware(env, governance.fetch, () => environment().SOLVE_HUBSPOT_TOKEN, governance.share, governance.observeRequest,{mirror});
   server.middlewares.use(createMirrorStatus({env,mirror,activeScope:checkpoint.activeScope,transport:governance.fetch}));

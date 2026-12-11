@@ -30,6 +30,7 @@ export function createGovernanceAccess(env, transport) {
       if (!response.ok) throw deny(response.status >= 500 ? 503 : 401, 'Não foi possível validar a sessão.');
       const user = await response.json();
       if (!user.id || user.app_metadata?.solve_org_id !== org) throw deny(403, 'Empresa sem acesso à governança.');
+      if (user.app_metadata.solve_disabled===true || user.app_metadata.solve_invite_pending===true) throw deny(403,'Este acesso está bloqueado ou aguarda ativação.');
       role = user.app_metadata.solve_governance_role;
     }
     if (!roles.has(role) || (['detail','trace'].includes(kind) && role !== 'admin')) throw deny(403, 'Seu perfil não permite esta consulta.');

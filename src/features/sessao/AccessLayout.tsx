@@ -1,0 +1,10 @@
+import {useState,type ReactNode} from 'react';
+import logo from '../../design-system/solve.png';
+import './session.css';
+export function PasswordField({id,label,name,autoComplete='current-password',minLength}: {id:string;label:string;name:string;autoComplete?:string;minLength?:number}){
+ const [visible,setVisible]=useState(false);
+ return <div className="access-field"><label htmlFor={id}>{label}</label><div className="password-control"><input id={id} type={visible?'text':'password'} name={name} autoComplete={autoComplete} required minLength={minLength} maxLength={2048}/><button type="button" aria-label={(visible?'Ocultar':'Mostrar')+' '+label.toLowerCase()} aria-pressed={visible} onClick={()=>setVisible(v=>!v)}>{visible?'Ocultar':'Mostrar'}</button></div></div>;
+}
+export function AccessLayout({children,title,subtitle}: {children:ReactNode;title:string;subtitle:string}){
+ return <main className="access-page"><section className="access-story" aria-label="Solve Copilot Negociador"><a className="access-brand" href="#mesa" aria-label="Solve, início"><img src={logo} alt="Solve"/><span>Copilot Negociador</span></a><div className="access-story-content"><span className="access-kicker">OPERAÇÃO CROSS</span><h2>Mais contexto.<br/>Melhores negociações.</h2><p>O atendimento da sua equipe em um só lugar, com orientações para cada próximo passo.</p><div className="access-preview" aria-hidden="true"><span className="access-preview-label">SUA MESA DE NEGOCIAÇÃO</span><div><i/> Conversas conectadas ao HubSpot</div><div><i/> Contexto para a próxima ação</div><div><i/> Decisões com revisão humana</div></div></div><span className="access-story-footer">SOLVE · GESTÃO DE RECEBÍVEIS</span></section><section className="access-form-area"><div className="access-mobile-brand"><img src={logo} alt="Solve"/><span>Copilot Negociador</span></div><div className="access-card"><span className="access-kicker">ACESSO À PLATAFORMA</span><h1>{title}</h1><p className="access-subtitle">{subtitle}</p>{children}</div><footer className="access-footer"><span aria-hidden="true">◈</span> Ambiente restrito à equipe autorizada</footer></section></main>;
+}

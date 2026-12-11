@@ -44,17 +44,17 @@ export function createDeskSession({env,transport}) {
   }
   async function access(req,bearer) {
     const probe=inheritRequestAccess(req,{url:path,method:'GET',headers:{...req.headers,authorization:bearer},socket:req.socket});
-    try{await authorizeDesk(probe,env,transport);return 'desk';}
+    try{const grant=await authorizeDesk(probe,env,transport);return {access:'desk',admin:grant.admin===true};}
     catch(e){
       if(e.status!==403 || e.code!=='access')throw e;
       await createGovernanceAccess(env,transport)(probe,'summary');
-      return 'audit';
+      return {access:'audit',admin:false};
     }
   }
   async function handler(req,res,next){
     const route=req.url.split('?')[0],sessionRoute=route===path||route.startsWith(path+'/');
     const privatePlaybook=env.SOLVE_RUNTIME==='production' && Boolean(env.SOLVE_PLAYBOOK_PATH) && route==='/playbook-operacional.html';
-    if(!sessionRoute && !privatePlaybook && !/^\/api\/(?:hubspot\/|config\/hubspot(?:\/|$)|copilot\/|governance\/)/.test(route))return next();
+    if(!sessionRoute && !privatePlaybook && !/^\/api\/(?:admin\/people(?:\/|$)|hubspot\/|config\/hubspot(?:\/|$)|copilot\/|governance\/)/.test(route))return next();
     const reply=(status,data)=>{
       res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
       res.end(JSON.stringify(data));
@@ -67,6 +67,7 @@ export function createDeskSession({env,transport}) {
         throw failure(405,'O login de usuário está desabilitado nesta estação.');
       }
       if(mode!=='supabase')throw failure(503,'Modo de identidade indisponível.');
+      if(route===path+'/activate')return next();
       const host=req.headers.host,key=cookieKey(req),stored=current(key,host);
       if(!sessionRoute) {
         if(req.headers.authorization===undefined && stored){
@@ -78,10 +79,10 @@ export function createDeskSession({env,transport}) {
         return next();
       }
       const auth=destination(env),publicState=(session)=>({mode:'supabase',authenticated:Boolean(session),
-        ...(session?{access:session.access,expiresAt:new Date(session.expires).toISOString()}:{})});
+        ...(session?{access:session.access,admin:session.admin===true,expiresAt:new Date(session.expires).toISOString()}:{})});
       if(req.method==='GET' && route===path) {
         if(stored){
-          try {stored.access=await access(req,'Bearer '+stored.token);}
+          try {Object.assign(stored,await access(req,'Bearer '+stored.token));}
           catch(e){if(![401,403].includes(e.status))throw e;sessions.delete(key);}
         }
         return reply(200,publicState(current(key,host)));
@@ -110,7 +111,7 @@ export function createDeskSession({env,transport}) {
         data?.expires_at===undefined?Infinity:Number(data.expires_at)-Date.now()/1000));
       if(typeof token!=='string' || !/^[A-Za-z0-9._-]{1,8192}$/.test(token) || !Number.isFinite(seconds) || seconds<=0)throw failure(503,'Resposta de identidade inválida.');
       const grant=await access(req,'Bearer '+token),id=randomBytes(32).toString('base64url');
-      const session={token,host,access:grant,expires:Date.now()+seconds*1000};
+      const session={token,host,...grant,expires:Date.now()+seconds*1000};
       for(const [k,s] of sessions)if(s.expires<=Date.now())sessions.delete(k);
       sessions.delete(key);sessions.set(hash(id),session);
       res.setHeader('Set-Cookie',cookie(id,seconds,env.SOLVE_RUNTIME==='production'));

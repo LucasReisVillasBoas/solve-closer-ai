@@ -11,13 +11,16 @@ import { GovernancePage } from '../features/governanca/GovernancePage';
 import { formatTimestamp, type InboxItem } from '../features/conversas/hubspot';
 import { useHubspotQueue } from '../features/conversas/useHubspotQueue';
 import { useConversationChanges } from '../features/conversas/useConversationChanges';
+import { PeoplePage } from '../features/pessoas/PeoplePage';
+import { SessionMenu, useDeskIdentity } from '../features/sessao/session-context';
 
 const phone = matchMedia('(max-width:760px)');
 const compact = matchMedia('(max-width:1199px)');
 const currentRow = '.row[aria-current="true"]';
 type Overlay = 'menu' | 'record' | null;
-type Page = 'settings' | 'desk' | 'hubspot' | 'governance';
+type Page = 'settings' | 'desk' | 'hubspot' | 'governance' | 'people';
 const routes: Record<string, Page> = {
+  '#administracao/pessoas': 'people',
   '#configuracoes/hubspot': 'settings', '#configuracoes/hubspot/requisicoes': 'hubspot', '#governanca': 'governance',
 };
 
@@ -38,6 +41,7 @@ export function App() {
 }
 
 function DeskShell({ live, page }: { live: boolean; page: Page }) {
+  const identity = useDeskIdentity();
   const settings = page === 'settings' || page === 'hubspot';
   const desk = page === 'desk';
   const waiting = cases.filter(item => item.waiting).length;
@@ -94,7 +98,7 @@ function DeskShell({ live, page }: { live: boolean; page: Page }) {
       if (event.key === 'Escape') {
         changeOverlay(null, overlay === 'menu' ? '#menu-toggle' : '.panel-button');
       } else if (event.key === 'Tab') {
-        const [first, last] = overlay === 'menu' ? ['#menu-toggle', '#side-nav nav a:last-child'] : ['.record-close', '.record-link'];
+        const [first, last] = overlay === 'menu' ? ['#menu-toggle', document.querySelector('#side-nav .session-menu button') ? '#side-nav .session-menu button' : '#side-nav nav a:last-of-type'] : ['.record-close', '.record-link'];
         const boundary = event.shiftKey ? first : last;
         if (document.activeElement?.matches(boundary)) {
           event.preventDefault();
@@ -127,11 +131,13 @@ function DeskShell({ live, page }: { live: boolean; page: Page }) {
         {live && <a href="#configuracoes/hubspot" title="Configurações" aria-current={settings ? 'page' : undefined}
           onClick={() => { if (page === 'settings' && phone.matches) changeOverlay(null, '#configuracoes h1'); }}>
           <Icon name="settings" /><span>Configurações</span></a>}
+        {live && identity.admin && <a href="#administracao/pessoas" title="Pessoas" aria-current={page === 'people' ? 'page' : undefined} onClick={() => { if (phone.matches && page === 'people') changeOverlay(null, 'main h1'); }}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6m3 11v-3a6 6 0 0 0-3-5"/></svg><span>Pessoas</span></a>}
+        <SessionMenu />
       </nav>
       <span className="environment"><i /><span>{live ? 'HubSpot' : 'Demonstração'}</span></span>
     </aside>
     <button id="menu-scrim" className="menu-scrim" aria-label="Fechar menu" hidden={overlay !== 'menu'} onClick={() => changeOverlay(null, '#menu-toggle')} />
-    {page === 'settings' ? <HubspotSettings /> : !desk ? <GovernancePage hubspot={page === 'hubspot'} /> : <main id="mesa">
+    {page === 'people' ? <PeoplePage /> : page === 'settings' ? <HubspotSettings /> : !desk ? <GovernancePage hubspot={page === 'hubspot'} /> : <main id="mesa">
       <section className="hero" aria-labelledby="titulo">
         <div><div className="eyebrow"><span />Operação Cross</div><h1 id="titulo">Mesa de negociação</h1></div>
         <dl className="metrics" aria-label={live ? 'Resumo das conversas recentes carregadas' : 'Resumo da carteira'}>

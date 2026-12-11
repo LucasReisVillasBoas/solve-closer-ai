@@ -1,5 +1,6 @@
 const incoming = new Map([
-  ['/api/session','desk.session'], ['/api/session/login','desk.login'],
+  ['/api/session','desk.session'], ['/api/session/login','desk.login'], ['/api/session/activate','auth.activate'],
+  ['/api/admin/people','auth.people'],
   ['/api/hubspot/live','mirror.live'], ['/api/hubspot/live/meta','mirror.config'], ['/api/governance/mirror','mirror.health'],
   ['/api/hubspot/threads/previews','threads.previews'],
   ['/api/config/hubspot', 'hubspot.config'], ['/api/config/hubspot/test', 'hubspot.test'],
@@ -25,6 +26,9 @@ export function endpoint(url, direction) {
   if (direction === 'in') {
     let route = path;
     let operation = incoming.get(route);
+    if (!operation && /^\/api\/admin\/people\/[0-9a-f-]{36}(?:\/invite)?$/i.test(path)) {
+      route='/api/admin/people/:id'+(path.endsWith('/invite')?'/invite':''); operation=path.endsWith('/invite')?'auth.invite':'auth.people.update';
+    }
     if (!operation && /^\/api\/hubspot\/threads\/[^/]+\/messages$/.test(path)) {
       route = '/api/hubspot/threads/:id/messages'; operation = 'messages.list';
     } else if (!operation && /^\/api\/hubspot\/threads\/[^/]+\/messages\/[^/]+\/attachments\/[^/]+$/.test(path)) {
@@ -55,6 +59,9 @@ export function endpoint(url, direction) {
   }
   if (/^[a-z0-9]+\.supabase\.co$/.test(url.hostname) || ['localhost','127.0.0.1','[::1]'].includes(url.hostname)) {
     if (path === '/auth/v1/user') return { provider: 'supabase', host: 'supabase', route: path, operation: 'auth.user' };
+    if (path === '/auth/v1/verify') return {provider:'supabase',host:'supabase',route:path,operation:'auth.verify'};
+    if (path === '/auth/v1/admin/generate_link') return {provider:'supabase',host:'supabase',route:path,operation:'auth.invite'};
+    if (/^\/auth\/v1\/admin\/users(?:\/[0-9a-f-]{36})?$/i.test(path)) return {provider:'supabase',host:'supabase',route:'/auth/v1/admin/users'+(path==='/auth/v1/admin/users'?'':'/:id'),operation:'auth.people'};
     if (path === '/auth/v1/token' || path === '/auth/v1/logout') return {provider:'supabase',host:'supabase',route:path,operation:path.endsWith('/token')?'auth.password':'auth.logout'};
     if (path === '/rest/v1/rpc/solve_mesa_store_v1') return { provider: 'supabase', host: 'supabase', route: path, operation: 'storage.rpc' };
     if (path === '/rest/v1/rpc/solve_mesa_mirror_v1') return { provider:'supabase',host:'supabase',route:path,operation:'mirror.read' };

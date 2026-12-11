@@ -58,6 +58,7 @@ export async function authorizeDesk(req, env, transport) {
   } catch { throw error(503, 'authentication_unavailable', 'Não foi possível validar a sessão.'); }
   if (!response.ok) throw error(response.status >= 500 || response.status === 429 ? 503 : 401, 'authentication', 'Não foi possível validar a sessão.');
   if (typeof user?.id !== 'string' || !user.id || user.app_metadata?.solve_org_id !== org) throw error(403, 'organization', 'Esta sessão não tem acesso à organização.');
+  if (user.app_metadata.solve_disabled===true || user.app_metadata.solve_invite_pending===true) throw error(403,'disabled','Este acesso está bloqueado ou aguarda ativação.');
   if (env.SOLVE_MIRROR_ENABLED==='true') {
     const {solve_desk_role:role,solve_connections:connections}=user.app_metadata;
     if (!['closer','supervisor','admin'].includes(role) || !Array.isArray(connections) || !connections.includes(env.SOLVE_SUPABASE_CONNECTION_ID)) {
@@ -65,7 +66,7 @@ export async function authorizeDesk(req, env, transport) {
     }
     if (req.url?.startsWith('/api/config/hubspot') && req.method!=='GET' && role!=='admin') throw error(403,'access','Configurar a integração exige acesso de administração.');
   }
-  return { org: ['supabase', url.origin, org], actor: digest([url.origin, org, user.id]) };
+  return { org: ['supabase', url.origin, org], actor: digest([url.origin, org, user.id]), admin:user.app_metadata.solve_desk_role==='admin' };
 }
 
 function checkedPrefix(history, messageId) {

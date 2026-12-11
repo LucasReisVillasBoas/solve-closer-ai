@@ -1,12 +1,23 @@
 # Solve Cross · tarefas do copiloto consultivo
 
+## Login e administração de pessoas · 11/12/2026
+
+- Novo login responsivo com identidade Solve, formulário separado da navegação, mostrar/ocultar senha e estados de acesso.
+- Administração → Pessoas restrita ao administrador, com cadastro de closer/supervisor, convite por link, definição da própria senha, reemissão para pendentes e bloqueio/reativação. Administradores não podem ser bloqueados ou promovidos nessa tela.
+- Reutiliza Supabase Auth e permissões administrativas atuais. Sem banco paralelo, SMTP ou envio automático de convites. Senhas e links ficam protegidos na governança; acesso pendente ou bloqueado é recusado pelo servidor.
+- Validação e publicação em andamento. Testes locais de backend: 234 passaram, zero falhas e um teste dependente do ambiente não executado. TypeScript, ESLint e build passaram.
+
+[Contrato](specs/login-usuarios/entrega.md) · [Operação](specs/login-usuarios/operacao.md) · [Plano integral](specs/login-usuarios/PLANO_LOGIN_ADMIN_MASTER.md)
+
 ## Atualização recente e entradas sem texto · 11/12/2026
 
 - Reproduzido o `invalid_turn` com entrada recebida contendo anexo e texto vazio/espaços. A normalização agora identifica mensagem com anexo ou sem texto, preservando o conteúdo bruto e orientando conferência sem inventar o que há no arquivo.
 - A conversa visível e a fila consultam a origem com `fresh=1` a cada cinco segundos, além do SSE. Consultas não se sobrepõem; pausar a aba ou sair da conversa cancela o trabalho e o retorno refaz a leitura.
 - O contexto interativo do copiloto é conferido no HubSpot, e o hash da cabeça recente invalida o cache quando há mudança. A política `consultivo-v7-recente-5s-2026-12-11` conserva versões anteriores. Uma consulta sem mudança não dispara nova inferência.
 - As correções de revisão preservam catálogo inicial completo, seleção, rolagem, filtros e paginação mesmo após expiração de cursor. Fila atualiza por janela de atividade após conferir a cobertura inicial, sem varrer prévias desnecessariamente.
-- Regressões de anexo vazio, espelho antigo, chegada sem SSE, rede lenta, ocultação/retorno e paginação após 325 segundos passaram nos testes locais e na revisão independente. Publicação e conferência final no ambiente hospedado seguem no workflow desta entrega.
+- Regressões de anexo vazio, espelho antigo, chegada sem SSE, rede lenta, ocultação/retorno e paginação após 325 segundos passaram nos testes locais e na revisão independente.
+- Publicada a revisão `895e19ebd84828893a456afdd9a21530eefa3bf2` pelo [workflow 48863869159](https://github.com/LucasReisVillasBoas/solve-closer-ai/actions/runs/48863869159), concluído com sucesso. Passaram 224 testes de backend e 45 de navegador, sem falhas; um teste dependente do ambiente ficou sem execução. O healthcheck confirmou o SHA e estado pronto.
+- Conferência real em Chromium na versão publicada: conversa ativa entre as mais recentes, com duas entradas e anexo sem texto, gerou a orientação sem clicar em solicitar. Houve um POST para a conversa selecionada, zero POSTs para outras conversas, e a leitura seguinte recuperou o mesmo ID salvo. A política v7 sugeriu revisar o anexo. Sete consultas de cabeça vieram do HubSpot; após a geração, os intervalos medidos foram de aproximadamente cinco segundos. Nenhuma mensagem enviada e nenhuma alteração no CRM.
 
 [Contrato e aceites](specs/copiloto-consultivo/atualizacao-cinco-segundos.md)
 
