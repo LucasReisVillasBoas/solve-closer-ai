@@ -1,0 +1,134 @@
+name: Banco da mesa Solve
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      promover_hml:
+        description: Aplicar as migrações no projeto dedicado de homologação
+        type: boolean
+        default: false
+        required: true
+      promover_prod:
+        description: Aplicar as migrações no projeto de produção da Solve
+        type: boolean
+        default: false
+        required: true
+      confirmar_ref_prod:
+        description: Para promover em produção, digite o project ref de produção
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  banco-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Preparar banco local descartável
+        run: |
+          supabase start
+          supabase db reset --local
+      - name: Verificar isolamento, rotação e permissões efetivas
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "54322"
+          PGDATABASE: postgres
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          psql --no-psqlrc --set ON_ERROR_STOP=1 --file supabase/tests/isolamento.sql
+          psql --no-psqlrc --set ON_ERROR_STOP=1 --file supabase/tests/governanca.sql
+      - name: Verificar funções dos schemas da aplicação
+        run: supabase db lint --local --schema public,solve_mesa_private --level error --fail-on error
+      - name: Encerrar banco local
+        if: always()
+        run: supabase stop --no-backup
+
+  homologacao:
+    if: github.event_name == 'workflow_dispatch' && inputs.promover_hml && !inputs.promover_prod && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: banco-local
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: solve-hml
+    concurrency:
+      group: solve-mesa-supabase-hml
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Conferir o destino exclusivo de homologação
+        env:
+          EXPECTED_REF: ${{ vars.SOLVE_HML_ALLOWED_REF }}
+          TARGET_REF: ${{ vars.SOLVE_HML_PROJECT_REF }}
+          PROD_REF: ${{ vars.SOLVE_PRODUCTION_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_REF" =~ ^[a-z0-9]{20}$ && "$TARGET_REF" == "$EXPECTED_REF" ]]
+          [[ "$TARGET_REF" != "intxefwzjkhysxoargll" ]]
+          if [[ -n "$PROD_REF" ]]; then
+            [[ "$PROD_REF" =~ ^[a-z0-9]{20}$ && "$TARGET_REF" != "$PROD_REF" ]]
+          fi
+      - name: Simular e aplicar a mesma revisão
+        env:
+          TARGET_REF: ${{ vars.SOLVE_HML_PROJECT_REF }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_ACCESS_TOKEN" && test -n "$SUPABASE_DB_PASSWORD"
+          supabase link --project-ref "$TARGET_REF"
+          test "$(cat supabase/.temp/project-ref)" = "$TARGET_REF"
+          supabase db push --linked --dry-run
+          supabase db push --linked --yes
+          supabase migration list --linked
+
+  producao:
+    if: github.event_name == 'workflow_dispatch' && inputs.promover_prod && !inputs.promover_hml && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: banco-local
+    environment: solve-prod
+    concurrency:
+      group: solve-mesa-supabase-prod
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Validar projeto de produção solicitado
+        env:
+          CONFIRMED_REF: ${{ inputs.confirmar_ref_prod }}
+          TARGET_REF: ${{ vars.SOLVE_PRODUCTION_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          [[ "$CONFIRMED_REF" == "intxefwzjkhysxoargll" ]]
+          [[ -z "$TARGET_REF" || "$TARGET_REF" == "$CONFIRMED_REF" ]]
+      - name: Conferir histórico, simular e aplicar no projeto confirmado
+        env:
+          TARGET_REF: ${{ inputs.confirmar_ref_prod }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_ACCESS_TOKEN" && test -n "$SUPABASE_DB_PASSWORD"
+          supabase link --project-ref "$TARGET_REF"
+          test "$(cat supabase/.temp/project-ref)" = "intxefwzjkhysxoargll"
+          supabase migration list --linked
+          supabase db push --linked --dry-run
+          supabase db push --linked --yes
+          supabase migration list --linked
