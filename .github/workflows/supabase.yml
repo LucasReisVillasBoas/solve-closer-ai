@@ -53,6 +53,7 @@ jobs:
           psql --no-psqlrc --set ON_ERROR_STOP=1 --file supabase/tests/isolamento.sql
           psql --no-psqlrc --set ON_ERROR_STOP=1 --file supabase/tests/governanca.sql
           psql --no-psqlrc --set ON_ERROR_STOP=1 --file supabase/tests/copiloto-compartilhado.sql
+          psql --no-psqlrc --set ON_ERROR_STOP=1 --file supabase/tests/contexto-sob-demanda.sql
           psql --no-psqlrc --set ON_ERROR_STOP=1 --file supabase/tests/producao.sql
           node --test supabase/tests/espelho-worker.test.mjs
       - name: Verificar funções dos schemas da aplicação

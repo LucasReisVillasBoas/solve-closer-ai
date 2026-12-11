@@ -34,6 +34,7 @@ export function createMirrorClient(env, transport) {
     changes:(scope,cursor) => call(endpoint,scope,'changes',{cursor:cursor||null}),
     pending:(scope,cursor) => call(endpoint,scope,'pending_turns',{cursor:cursor||null}),
     health:scope => call(endpoint,scope,'health'),
+    ensureReference:(scope,thread)=>call(mesaRpcEndpoint(env.SOLVE_SUPABASE_URL,'solve_mesa_context_reference_v1'),scope,'reference',{thread}),
     attachment:(scope,threadId,messageId,fileId)=>call(endpoint,scope,'attachment',{threadId,messageId,fileId}),
     run:(scope,action,input) => call(runEndpoint,scope,action,input),
     review:(scope,action,input) => call(reviewEndpoint,scope,action,input),

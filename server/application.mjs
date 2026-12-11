@@ -5,7 +5,7 @@ import { createCheckpointMiddleware } from './checkpoint.mjs';
 import { createGovernance } from './governance.mjs';
 import { authorizeDesk, createCopilotMiddleware } from './copilot-api.mjs';
 import { createMirrorClient } from './mirror-client.mjs';
-import { mirrorTurn } from './mirror-turn.mjs';
+import { createCopilotContext } from './copilot-context.mjs';
 import { createLiveFeed } from './live-feed.mjs';
 import { createAttachmentReader } from './mirror-attachment.mjs';
 import { createMirrorStatus } from './mirror-status.mjs';
@@ -43,14 +43,7 @@ export function installApplication(server, { environment, env=environment(), gov
     }
     next();
   });
-  async function resolveHistory(req,threadId,messageId) {
-    if (!mirror) return checkpoint.resolveHistory(req,threadId,messageId);
-    const currentScope=()=>checkpoint.activeScope(req);
-    const scope=await currentScope();
-    const context=await mirrorTurn(mirror,scope,threadId,messageId,{currentScope});
-    if (!context) throw Object.assign(new Error('Sincronizando contexto desta conversa. Tente novamente em instantes.'),{status:409,code:'turn_incomplete'});
-    return context;
-  }
+  const resolveHistory=createCopilotContext({mirror,checkpoint,transport:governance.fetch});
   const copilot = createCopilotMiddleware({ environment, transport:governance.fetch, resolveHistory,
     sharedStore:mirror ? (scope,id)=>sharedCopilotStore(mirror,scope,id) : undefined });
   server.middlewares.use(live);
@@ -84,7 +77,7 @@ export function installApplication(server, { environment, env=environment(), gov
   });
   let closing;
   function close() {
-    closing ??= (async()=>{live.close();session.close();await copilot.close();await governance.close();})();
+    closing ??= (async()=>{live.close();session.close();await resolveHistory.close();await copilot.close();await governance.close();})();
     return closing;
   }
   server.httpServer?.once('close',()=>{void close().catch(()=>{});});

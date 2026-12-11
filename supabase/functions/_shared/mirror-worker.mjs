@@ -4,7 +4,7 @@ import {sha} from './mirror-signature.mjs';
 const root='https://api.hubapi.com';
 const conv='/conversations/v3/conversations/';
 const fail=(code,wait=30,status=0)=>Object.assign(new Error(code),{code,wait,status});
-const safeId=v=>typeof v==='string'&&/^[\w-]{1,160}$/.test(v);
+const safeId=v=>typeof v==='string'&&/^[\w.:-]{1,160}$/.test(v);
 const iso=v=>Number.isFinite(Date.parse(v))?new Date(v).toISOString():null;
 function nextPage(page,cp) {
   if(!Array.isArray(page.results)) throw fail('schema');
@@ -77,7 +77,7 @@ export async function executeJob(job,cfg,{write,fetchImpl,storeStream,copyStream
   let page,next=null;
   if(job.kind==='live'&&mid){
     if(!safeId(mid))throw fail('schema');
-    try {const single=await get('messages.get',path+'/messages/'+mid);if(single.id!==mid)throw fail('not_visible');page={results:[single]};}
+    try {const single=await get('messages.get',path+'/messages/'+encodeURIComponent(mid));if(single.id!==mid)throw fail('not_visible');page={results:[single]};}
     catch(e){if(e.status===404)throw fail('not_visible',5);throw e;}
   } else if(job.kind==='refresh'){
     page=await get('messages.list',path+'/messages',{sort:'-createdAt',archived:'false',limit:'15',...(cp.after?{after:cp.after}:{})});
@@ -98,7 +98,7 @@ export async function executeJob(job,cfg,{write,fetchImpl,storeStream,copyStream
     if(!safeId(original.id)||!iso(original.createdAt)||original.conversationsThreadId&&String(original.conversationsThreadId)!==tid)throw fail('schema');
     if(original.channelAccountId&&String(original.channelAccountId)!==cfg.channelAccountId)continue;
     let raw=permanentRaw(original),gaps=0;
-    const messagePath=path+'/messages/'+original.id;
+    const messagePath=path+'/messages/'+encodeURIComponent(original.id);
     if(original.truncationStatus&&original.truncationStatus!=='NOT_TRUNCATED'){
       try {const full=await get('messages.original',messagePath+'/original-content');
         if(typeof full.text!=='string'&&typeof full.richText!=='string')gaps++;

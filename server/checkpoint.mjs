@@ -230,6 +230,11 @@ export function createCheckpointMiddleware(env, fetchImpl, readEnvironmentToken 
     if(current?.version===saved.version && current.revoked) throw new ConnectionError(403,'access','A permissão de leitura mudou. Atualize a fila.');
     return scopeOf(saved);
   };
+  middleware.activeConnection=async req=>{
+    const scope=await middleware.activeScope(req),saved=await config();
+    if(!saved || saved.version!==scope.version)throw new ConnectionError(409,'changed','A conexão mudou durante a leitura.');
+    return saved;
+  };
   middleware.resolveHistory = async (req, threadId, messageId) => {
     if (!localRequest(req)) throw new ConnectionError(403, 'local_only', 'Acesso restrito à mesa.');
     const session = current, saved = await config();

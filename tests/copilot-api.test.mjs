@@ -38,6 +38,15 @@ function fixture(custom = {}) {
   return { env, state, calls, handler };
 }
 
+test('identificador HubSpot com dois-pontos codificado na rota mantém a entrada original',async()=>{
+ const {handler,state}=fixture();
+ state.messages.find(message=>message.kind==='in').id='entrada:1';state.turnMessageIds=['entrada:1'];
+ const result=await request(handler,{url:'/api/copilot/threads/19/messages/entrada%3A1/recommendation'});
+ assert.equal(result.status,200);assert.deepEqual(result.body.turnMessageIds,['entrada:1']);
+ assert.equal((await request(handler,{url:'/api/copilot/threads/19/messages/entrada%2F1/recommendation'})).status,400);
+ await handler.close();
+});
+
 test('retoma a versão persistida, deduplica chamadas e preserva a avaliação concorrente por alvo', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'solve-copilot-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));

@@ -28,7 +28,7 @@ export function batch(raw, cfg) {
     if (!events.has(e.subscriptionType)) continue;
     const threadId=String(e.objectId), messageId=e.messageId==null ? null : String(e.messageId);
     if (!/^\d{1,32}$/.test(threadId) || !Number.isSafeInteger(e.occurredAt) ||
-        (e.subscriptionType==='conversation.newMessage' && !/^[\w-]{1,160}$/.test(messageId || ''))) throw Error('event');
+        (e.subscriptionType==='conversation.newMessage' && !/^[\w.:-]{1,160}$/.test(messageId || ''))) throw Error('event');
     const key=sha(JSON.stringify([cfg.portal,cfg.app,e.subscriptionId,e.eventId,e.subscriptionType,threadId,messageId,e.occurredAt,e.propertyName,e.propertyValue]));
     rows.push({key,type:e.subscriptionType,threadId,messageId,occurredAt:e.occurredAt,eventId:e.eventId,
       subscriptionId:e.subscriptionId,messageType:e.messageType??null,propertyName:e.propertyName??null});

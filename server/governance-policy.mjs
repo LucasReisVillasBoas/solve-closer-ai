@@ -48,6 +48,7 @@ export function endpoint(url, direction) {
     let route = suffix;
     let operation = hubspot.get(route);
     if (/^threads\/[^/]+\/messages$/.test(suffix)) { route = 'threads/:id/messages'; operation = 'messages.list'; }
+    else if (/^threads\/[^/]+\/messages\/[^/]+\/original-content$/.test(suffix)) {route='threads/:id/messages/:id/original-content';operation='messages.original';}
     else if (/^threads\/[^/]+$/.test(suffix)) { route = 'threads/:id'; operation = 'thread.get'; }
     else if (/^actors\/[^/]+$/.test(suffix)) { route = 'actors/:id'; operation = 'actor.get'; }
     return { provider: 'hubspot', host: 'api.hubapi.com', route: operation ? prefix + route : '/:unknown', operation: operation || 'hubspot.unknown' };
@@ -57,6 +58,7 @@ export function endpoint(url, direction) {
     if (path === '/auth/v1/token' || path === '/auth/v1/logout') return {provider:'supabase',host:'supabase',route:path,operation:path.endsWith('/token')?'auth.password':'auth.logout'};
     if (path === '/rest/v1/rpc/solve_mesa_store_v1') return { provider: 'supabase', host: 'supabase', route: path, operation: 'storage.rpc' };
     if (path === '/rest/v1/rpc/solve_mesa_mirror_v1') return { provider:'supabase',host:'supabase',route:path,operation:'mirror.read' };
+    if (path === '/rest/v1/rpc/solve_mesa_context_reference_v1') return {provider:'supabase',host:'supabase',route:path,operation:'mirror.context'};
     if (['/rest/v1/rpc/solve_mesa_run_v1','/rest/v1/rpc/solve_mesa_run_review_v1'].includes(path)) return { provider:'supabase',host:'supabase',route:path,operation:'copilot.storage' };
     if (path.startsWith('/storage/v1/object/sign/solve-mirror-private/')) return {provider:'supabase',host:'supabase',route:'/storage/v1/object/sign/:bucket/:id',operation:'mirror.sign'};
     if (path === '/rest/v1/rpc/solve_governance_query_v1') return { provider: 'supabase', host: 'supabase', route: path, operation: 'governance.query' };

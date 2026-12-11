@@ -4,7 +4,7 @@ import { FeedbackPanel } from './FeedbackPanel';
 import { TracePanel } from './TracePanel';
 import { DraftPanel } from './DraftPanel';
 import { VersionComparison } from './VersionComparison';
-import { RecommendationError, requestRecommendation, type Recommendation } from './api';
+import { requestRecommendation, type PendingStatus, type Recommendation } from './api';
 import './copiloto.css';
 
 interface Props {
@@ -22,9 +22,8 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
   const endpoint = '/api/copilot/threads/' + encodeURIComponent(threadId) + '/messages/' + encodeURIComponent(messageId) + '/recommendation';
   const [run, setRun] = useState<Recommendation | null>(null);
   const [requested, setRequested] = useState(0);
-  const [stage, setStage] = useState<'idle' | 'reading' | 'generating' | 'available' | 'error'>('idle');
+  const [stage, setStage] = useState<'idle' | 'reading' | 'context_loading' | 'generating' | 'available' | 'error'>('idle');
   const [error, setError] = useState('');
-  const [needsHistory, setNeedsHistory] = useState(false);
   const [coveredStart, setCoveredStart] = useState('');
   const completedRequest = useRef(-1);
   const hasResult = Boolean(run);
@@ -35,10 +34,11 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
     const controller = new AbortController();
     let poll: number | undefined;
     let remaining = 15;
+    function pending(status: PendingStatus) { if (!controller.signal.aborted) setStage(status); }
     // No espelho, a geração é agendada pela entrada. A mesa acompanha a versão salva.
     async function readScheduled() {
       try {
-        const result = await requestRecommendation(endpoint, controller.signal);
+        const result = await requestRecommendation(endpoint, controller.signal, undefined, pending);
         if (controller.signal.aborted) return;
         if (result) {
           completedRequest.current = requested;
@@ -63,14 +63,13 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
     const timer = window.setTimeout(async () => {
       setStage('reading');
       setError('');
-      setNeedsHistory(false);
       if (scheduled && !requested) {void readScheduled(); return;}
       try {
-        let result = await requestRecommendation(endpoint, controller.signal);
+        let result = await requestRecommendation(endpoint, controller.signal, undefined, pending);
         if (controller.signal.aborted) return;
         if (!result) {
           setStage('generating');
-          result = await requestRecommendation(endpoint, controller.signal, {});
+          result = await requestRecommendation(endpoint, controller.signal, {}, pending);
         }
         if (controller.signal.aborted) return;
         if (!result) throw new Error('Nenhuma orientação recebida. Atualize a mesa e tente novamente.');
@@ -81,7 +80,6 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
       } catch (reason) {
         if (!controller.signal.aborted) {
           setError(errorMessage(reason));
-          setNeedsHistory(reason instanceof RecommendationError && reason.code === 'turn_incomplete');
           setStage('error');
         }
       }
@@ -96,21 +94,24 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
     <VersionComparison endpoint={endpoint}/>
   </div>;
   const coveredMessages = run?.turnMessageIds?.length ?? messageCount;
+  const preparingContext = stage === 'context_loading';
+  const busy = preparingContext || stage === 'reading' || stage === 'generating';
+  const progress = preparingContext ? 'Preparando contexto da conversa…'
+    : stage === 'generating' ? 'Preparando orientação com o G4OS…' : 'Consultando orientação salva…';
   return <section className="cop-card" aria-label="Orientação do copiloto">
     <header className="cop-heading"><strong>Copiloto da closer</strong>{run && <span>{run.model}</span>}</header>
     {coveredMessages > 1 && <p className="cop-meta">Orientação para as {coveredMessages} mensagens do cliente</p>}
     {!run ? stage === 'error' ? <><h4>Orientação indisponível</h4><p role="alert">{error}</p><button className="cop-button" onClick={ask}>Tentar novamente</button>
-      {needsHistory && onEarlier && <button className="cop-button" onClick={onEarlier}>Carregar histórico anterior</button>}
       <VersionComparison endpoint={endpoint}/></> :
-      <p role="status">{stage === 'generating' ? 'Preparando orientação com o G4OS…' : 'Consultando orientação salva…'}</p>
+      <p role="status">{progress}</p>
       : <>
         <h4>Plano da closer</h4>
         <ol>{run.plan.map((step, i) => <li key={i}>{step}</li>)}</ol>
         {run.partial && <div className="cop-partial"><strong>Histórico parcial.</strong> O contexto disponível para esta versão cobre parte da conversa.
           {onEarlier && <> <button className="cop-button" onClick={onEarlier}>Carregar histórico anterior</button></>}
           {coveredStart !== historyStart && <><p>Você está vendo a orientação anterior ao carregamento dessas mensagens.</p>
-            <button className="cop-button" disabled={stage === 'reading' || stage === 'generating'} onClick={ask}>Reavaliar com histórico ampliado</button>
-            <span className="cop-notice" role="status">{stage === 'error' ? error : stage === 'reading' || stage === 'generating' ? 'Consultando a nova orientação…' : ''}</span></>}
+            <button className="cop-button" disabled={busy} onClick={ask}>Reavaliar com histórico ampliado</button>
+            <span className="cop-notice" role="status">{stage === 'error' ? error : busy ? progress : ''}</span></>}
         </div>}
         {run.tools.length > 0 && <><h4>Consultas sugeridas, em ordem</h4>
           <ol className="cop-tools">{run.tools.map(tool => <li key={tool.id}><strong>{tool.name}</strong><p>{tool.check}</p></li>)}</ol></>}

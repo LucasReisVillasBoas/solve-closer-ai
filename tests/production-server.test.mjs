@@ -25,6 +25,10 @@ async function fixture(t,changes={}) {
   const governance={middleware:(_req,_res,next)=>next(),api:(_req,_res,next)=>next(),close:async()=>{},
     runJob:async(_name,fn)=>fn(),fetch:async(url,init)=>{
       calls.push(String(url));
+      if(changes.transport) {
+        const result=await changes.transport(url,init);
+        if(result)return result;
+      }
       if(String(url).includes('/auth/v1/token'))return Response.json({access_token:'token_teste',expires_in:1800});
       if(String(url).endsWith('/auth/v1/user'))return Response.json({id:'usuario-ficticio',app_metadata:{solve_org_id:org,solve_connections:[connection],solve_desk_role:'closer'}});
       if(changes.realReadiness && String(url).endsWith('/rpc/solve_mesa_store_v1')) {
@@ -97,4 +101,15 @@ test('readiness consulta cadastro e espelho exclusivamente pelo transporte gover
   const {request,calls}=await fixture(t,{realReadiness:true});
   const response=await request('/healthz');assert.equal(response.status,200);
   assert.deepEqual(calls.map(url=>new URL(url).pathname),['/rest/v1/rpc/solve_mesa_store_v1','/rest/v1/rpc/solve_mesa_store_v1','/rest/v1/rpc/solve_mesa_mirror_v1']);
+});
+
+test('conversa visível sem espelho inicia recuperação automática, sem devolver turn_incomplete',async t=>{
+  const {request}=await fixture(t,{transport:async(url,init)=>{
+    if(String(url).endsWith('/rpc/solve_mesa_store_v1'))return Response.json(JSON.parse(init.body).p_op==='probe'?'solve-mesa/v1':{token:'token_ficticio',inboxId:'12',channelAccountId:'34',version:env.SOLVE_MIRROR_VERSION});
+    if(String(url).endsWith('/rpc/solve_mesa_mirror_v1'))return Response.json(null);
+  }});
+  const login=await request('/api/session/login',{method:'POST',headers:{origin:env.SOLVE_PUBLIC_ORIGIN,'content-type':'application/json'},body:JSON.stringify({email:'closer@example.test',password:'senha ficticia'})});
+  const response=await request('/api/copilot/threads/123/messages/m1/recommendation',{headers:{cookie:login.headers.get('set-cookie').split(';')[0]}});
+  assert.equal(response.status,202);
+  assert.deepEqual(await response.json(),{status:'context_loading',retryAfterMs:1500});
 });

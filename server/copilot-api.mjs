@@ -7,7 +7,7 @@ import { conversationPrefix } from './copilot-policy.mjs';
 import { openCopilotStore } from './copilot-store.mjs';
 import { compareMessages } from '../shared/customer-turns.mjs';
 
-const route = /^\/api\/copilot\/threads\/(\d{1,32})\/messages\/([A-Za-z0-9_-]{1,160})\/recommendation(?:\/(feedback|versions))?$/;
+const route = /^\/api\/copilot\/threads\/(\d{1,32})\/messages\/([A-Za-z0-9_.:%-]{1,480})\/recommendation(?:\/(feedback|versions))?$/;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const error = (status, code, message) => Object.assign(new Error(message), { status, code });
 const invalid = () => error(400, 'input', 'Confira os campos da solicitação.');
@@ -91,7 +91,10 @@ export function createCopilotMiddleware({ resolveHistory, environment, transport
     }
     const match = route.exec(path);
     if (!match) throw error(404, 'route', 'Operação indisponível.');
-    const [, threadId, messageId, action] = match;
+    const [, threadId, encodedMessageId, action] = match;
+    let messageId;
+    try {messageId=decodeURIComponent(encodedMessageId);}catch{throw invalid();}
+    if(!/^[A-Za-z0-9_.:-]{1,160}$/.test(messageId))throw invalid();
     if (!['GET','POST'].includes(req.method) || (action==='feedback' && req.method!=='POST') || (action==='versions' && req.method!=='GET')) {
       throw error(405, 'method', 'Método indisponível para esta operação.');
     }
@@ -101,6 +104,7 @@ export function createCopilotMiddleware({ resolveHistory, environment, transport
     const vote = action==='feedback' ? normalizeFeedback(input) : null;
     if (!vote && Object.keys(input).length) throw invalid();
     const history = await resolveHistory(req, threadId, messageId);
+    if(history?.pending)return {status:'context_loading',retryAfterMs:1500};
     return recommend({env,actor,org,threadId,messageId,history,vote,readOnly:req.method==='GET',versions:action==='versions'});
   }
   async function recommend({env,actor,org,threadId,messageId,history,vote=null,readOnly=false,versions=false}) {
@@ -175,7 +179,8 @@ export function createCopilotMiddleware({ resolveHistory, environment, transport
     res.removeHeader('Access-Control-Allow-Origin');
     try {
       const result = await handle(req, path);
-      res.statusCode = result ? 200 : 204;
+      res.statusCode = result?.status==='context_loading' ? 202 : result ? 200 : 204;
+      if(res.statusCode===202)res.setHeader('Retry-After','2');
       res.end(result ? JSON.stringify(result) : undefined);
     } catch (e) {
       // Only domain errors from the authorization, history and model contracts are returned.

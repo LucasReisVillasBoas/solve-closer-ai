@@ -32,13 +32,30 @@ export class RecommendationError extends Error {
   constructor(message: string, readonly code: string) { super(message); }
 }
 
-async function readJson(url: string, signal: AbortSignal, body?: Record<string, never> | Vote) {
+export type PendingStatus = 'context_loading' | 'generating';
+
+function waitForRetry(delay: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel);
+      resolve();
+    }, delay);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener('abort', cancel, {once:true});
+  });
+}
+
+async function readResponse(url: string, signal: AbortSignal, body?: Record<string, never> | Vote) {
   const response = await fetch(url, {
     signal, cache: 'no-store', method: body ? 'POST' : 'GET', credentials: 'same-origin',
     headers: body ? {Accept: 'application/json', 'Content-Type': 'application/json'} : {Accept: 'application/json'},
     body: body ? JSON.stringify(body) : undefined
   });
-  if (response.status === 204 && !body) return null;
+  if (response.status === 204 && !body) return {status:204, data:null};
   if (!response.headers.get('Content-Type')?.includes('application/json')) {
     throw new Error('O serviço do copiloto está indisponível. Confira se a mesa está atualizada.');
   }
@@ -48,7 +65,35 @@ async function readJson(url: string, signal: AbortSignal, body?: Record<string, 
     const configuration = /not.configured|missing.key|model.config|g4os.config/i.test(String(data?.code));
     throw new RecommendationError(configuration ? message + ' Confira a configuração do G4OS no .env.local do servidor da mesa.' : message, data?.code);
   }
-  return data;
+  if (data == null) throw new Error('O serviço retornou uma resposta vazia. Tente novamente.');
+  return {status:response.status, data};
+}
+
+async function readJson(url: string, signal: AbortSignal, body?: Record<string, never> | Vote, onPending?: (status: PendingStatus) => void) {
+  let deadline: AbortSignal | undefined;
+  let active = signal;
+  const timeout = () => new RecommendationError('A preparação demorou mais que o esperado. Tente novamente em instantes.', 'context_timeout');
+  try {
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const {status, data} = await readResponse(url, active, body);
+      active.throwIfAborted();
+      if (status !== 202) return data;
+      if (data?.status !== 'context_loading' && data?.status !== 'generating') {
+        throw new RecommendationError('O serviço retornou um estado de preparação desconhecido. Atualize a mesa e tente novamente.', 'invalid_status');
+      }
+      if (!deadline) {
+        deadline = AbortSignal.timeout(120_000);
+        active = AbortSignal.any([signal, deadline]);
+      }
+      onPending?.(data.status);
+      const delay = Number.isFinite(data.retryAfterMs) ? Math.max(500, Math.min(10_000, data.retryAfterMs)) : 1500;
+      await waitForRetry(delay, active);
+    }
+    throw timeout();
+  } catch (err) {
+    if (!signal.aborted && deadline?.aborted) throw timeout();
+    throw err;
+  }
 }
 
 function recommendation(data: Recommendation): Recommendation {
@@ -76,8 +121,8 @@ function recommendation(data: Recommendation): Recommendation {
   return {...data, feedback: data.feedback || {}};
 }
 
-export async function requestRecommendation(url: string, signal: AbortSignal, body?: Record<string, never> | Vote): Promise<Recommendation | null> {
-  const data = await readJson(url, signal, body);
+export async function requestRecommendation(url: string, signal: AbortSignal, body?: Record<string, never> | Vote, onPending?: (status: PendingStatus) => void): Promise<Recommendation | null> {
+  const data = await readJson(url, signal, body, onPending);
   return data == null ? null : recommendation(data);
 }
 

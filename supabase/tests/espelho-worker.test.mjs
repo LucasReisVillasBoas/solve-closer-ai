@@ -35,6 +35,14 @@ function harness(upstream){
  storeStream:async(key,stream)=>bytes.set(key,Buffer.from(await new Response(stream).arrayBuffer())),
  copyStream:async(from,to)=>bytes.set(to,bytes.get(from))}};
 }
+
+test('sincroniza IDs opacos com dois-pontos sem rejeitar a conversa inteira',async()=>{
+ const m={id:'msg:exemplo-1',createdAt:thread.createdAt,channelAccountId:'22',type:'MESSAGE',direction:'INCOMING',text:'Texto fictício',senders:[{name:'Teste'}]};
+ const h=harness(url=>url.pathname.endsWith('/101')?Response.json(thread):Response.json({results:[m]}));
+ await executeJob(job,cfg,h.deps);
+ assert.equal(h.writes.find(([op])=>op==='page')[1].messages[0].projection.id,m.id);
+ assert.equal(batch(JSON.stringify([{...e,messageId:m.id}]),cfg)[0].messageId,m.id);
+});
 test('consulta somente a thread autorizada, guarda original, nota e mídia integral e registra transporte sem conteúdo',async()=>{
  const m={id:'m1',createdAt:thread.createdAt,channelAccountId:'22',type:'COMMENT',senders:[{name:'Teste'}],
    text:'parcial',truncationStatus:'TRUNCATED',attachments:[{type:'FILE',fileId:123,name:'demo.pdf'}]};

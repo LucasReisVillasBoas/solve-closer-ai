@@ -1,5 +1,15 @@
 # Solve Cross · tarefas do copiloto consultivo
 
+## Contexto do copiloto sob demanda · 11/12/2026
+
+- Reproduzido HTTP 409 `turn_incomplete` na conversa informada. A thread estava na fila de sincronização, sem cópia no espelho.
+- O backend passa a recuperar o prefixo autorizado diretamente do HubSpot quando o espelho não contém um turno íntegro. A referência da conversa e a orientação continuam no Supabase; não há envio ou alteração do CRM.
+- A mesa acompanha HTTP 202 automaticamente e mostra “Preparando contexto da conversa…”. Trocar de conversa cancela a espera. Falhas reais de acesso continuam explícitas.
+- A recuperação compartilha chamadas, confere caixa e versão, pagina até o início do bloco e revalida todas as páginas e textos originais utilizados. Anexo indisponível não bloqueia texto íntegro. Contexto ausente não é inventado.
+- Testes: regressão HTTP vermelha antes da correção; testes do backend, 19 cenários Chromium da interface e SQL em PGlite passaram. A execução PostgreSQL 17, o deploy e a validação final do caso real seguem no workflow desta correção.
+
+[Contrato e aceites](specs/copiloto-consultivo/contexto-sob-demanda.md)
+
 ## Workflow de publicação no Render gratuito · 11/12/2026
 
 | Entrega | Estado observado |
@@ -10,7 +20,9 @@
 | Promoção | Push para `main` chama testes de produto e banco antes de aplicar migrações, configurar funções e publicar o SHA testado. Serviço Render gratuito, autodeploy paralelo desligado e captura periódica pelo Supabase. |
 | Secrets | Os quinze secrets de publicação foram cadastrados pela API GitHub com criptografia de chave pública. A permissão Secrets do token foi corrigida e o token administrativo Supabase recebeu HTTP 200. A configuração utiliza as credenciais cifradas já fornecidas. |
 | Validação | Passaram 184 testes automatizados de backend e deploy simulado, 35 de navegador, TypeScript, ESLint, build e validação do kit. A migração de cadastro foi exercitada em PostgreSQL em memória. A revisão independente e as lacunas de integração estão documentadas. |
-| Ativação | Pendente da promoção para `main` pelo operador. O código integral está no PR #1 da Solve. Os workflows de produto, banco e kit passaram no GitHub. O primeiro deploy instalará as RPCs e verificará a aplicação e o login no ambiente hospedado. |
+| Ativação | Publicada em https://solve-cross-mesa.onrender.com em 11/12/2026, revisão `e03d2680b0f1786087d95368e802b70da15ef977`. O PR #1 foi aprovado e integrado. O workflow [48740572011](https://github.com/LucasReisVillasBoas/solve-closer-ai/actions/runs/48740572011) passou em produto, banco e publicação. Conferência real: healthcheck com o mesmo SHA, login administrativo, configuração Supabase, fila com total 100 e primeira página de 10 conversas, histórico com 15 mensagens e encerramento da sessão retornaram HTTP 200. |
+| Sincronização e limites | Agendamento Supabase ativo a cada cinco minutos; o workflow processou 139 trabalhos. A carga inicial continua em segundo plano, e leituras podem recorrer ao HubSpot enquanto o espelho fica completo. O webhook imediato ainda depende do segredo de assinatura. O serviço Render é gratuito e pode suspender por inatividade; sugestões são geradas sob demanda. |
+| Recuperação validada | O cliente Render aceita respostas HTTP bem-sucedidas sem corpo. O pipeline reconhece registros `v2_test_*` já aplicados no banco compartilhado por referências transitórias de histórico, sem executar SQL externo nem reparar versões. Dez testes direcionados e revisão independente passaram. |
 
 [Operação e configuração](docs/publicacao.md) · [Workflow de produção](.github/workflows/producao.yml) · [Revisão independente](specs/revisao-deploy.md)
 
