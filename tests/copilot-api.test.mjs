@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { createCopilotMiddleware } from '../server/copilot-api.mjs';
+import { createMirrorClient } from '../server/mirror-client.mjs';
+import { sharedCopilotStore } from '../server/shared-copilot-store.mjs';
 import { generateRecommendation, modelSettings } from '../server/copilot-model.mjs';
 
 const path = '/api/copilot/threads/19/messages/entrada-1/recommendation';
@@ -37,6 +39,42 @@ function fixture(custom = {}) {
   });
   return { env, state, calls, handler };
 }
+
+test('versões compartilhadas aguardam o contexto e devolvem a lista com avaliações do ator', async t => {
+  const org = '10000000-0000-4000-8000-000000000001', connection = '10000000-0000-4000-8000-000000000002';
+  const scope = { version:'10000000-0000-4000-8000-000000000003', inboxId:'11', channelAccountId:'22' };
+  const env = { SOLVE_GOVERNANCE_AUTH:'supabase', SOLVE_SUPABASE_ORG_ID:org, SOLVE_SUPABASE_CONNECTION_ID:connection,
+    SOLVE_SUPABASE_URL:'https://abcdefghijklmnopqrst.supabase.co', SOLVE_MIRROR_PROJECT_REF:'abcdefghijklmnopqrst',
+    SOLVE_SUPABASE_SERVICE_ROLE_KEY:'sb_secret_sintetica',
+    SOLVE_MIRROR_ENABLED:'true', SOLVE_STORAGE:'supabase' };
+  const review = { reaction:'positive', comment:'', operationId:'op-ficticia' };
+  const rows = ['atual','anterior'].map((id,index)=>({...demo(env),id,feedback:index ? {next:review} : {}}));
+  let actor='ficticio-a', pending=true, rpcResult=rows;
+  const rpcInputs=[];
+  const transport = async (url, init) => {
+    if (url.pathname==='/auth/v1/user') return Response.json({id:actor,
+      app_metadata:{solve_org_id:org, solve_desk_role:'closer', solve_connections:[connection]}});
+    assert.equal(url.pathname,'/rest/v1/rpc/solve_mesa_run_review_v1');
+    const args=JSON.parse(init.body);
+    assert.equal(args.p_action,'versions');assert.equal(args.p_org,org);assert.equal(args.p_connection,connection);
+    assert.deepEqual({...args.p_input,actor:null,turn:null},{...scope,threadId:'19',actor:null,turn:null});
+    assert.match(args.p_input.turn,/^[a-f0-9]{64}$/);assert.match(args.p_input.actor,/^[a-f0-9]{64}$/);
+    rpcInputs.push(args.p_input);
+    return Response.json(rpcResult);
+  };
+  const mirror=createMirrorClient(env,transport);
+  const handler=createCopilotMiddleware({environment:()=>env,transport,
+    sharedStore:(scope,id)=>sharedCopilotStore(mirror,scope,id),
+    resolveHistory:async()=>pending ? {pending:true} : {scope:'s',mirrorScope:scope,messages,turnMessageIds:['entrada-1'],valid:async()=>true}});
+  t.after(()=>handler.close());
+  const get=()=>request(handler,{method:'GET',url:path+'/versions',headers:{authorization:'Bearer sessao-ficticia'}});
+  assert.equal((await get()).status,202); assert.equal(rpcInputs.length,0);
+  pending=false;
+  assert.deepEqual(await get(),{status:200,body:{versions:rows}});
+  actor='ficticio-b';rpcResult=[];
+  assert.deepEqual(await get(),{status:200,body:{versions:[]}});
+  assert.notEqual(rpcInputs[0].actor,rpcInputs[1].actor);assert.equal(rpcInputs[0].turn,rpcInputs[1].turn);
+});
 
 test('identificador HubSpot com dois-pontos codificado na rota mantém a entrada original',async()=>{
  const {handler,state}=fixture();

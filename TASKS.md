@@ -1,12 +1,23 @@
 # Solve Cross · tarefas do copiloto consultivo
 
+## Continuidade do atendimento · 11/12/2026
+
+- Reproduzida a falha proposta anterior → duas saudações → resposta genérica. O histórico chegava ao modelo, mas a regra de saudação e sua contingência ignoravam o assunto anterior.
+- A retomada usa o marco humano mais recente e mantém um follow-up da proposta, pedindo escolha ou ajuste. Análise, assinatura, pagamento e encerramento prevalecem quando mais recentes. Saudação não marca aceite.
+- A janela de contexto preserva o último marco humano mesmo depois de muitas mensagens breves. Notas, mensagens futuras e nudges automáticos não substituem esse marco. Cifras históricas não são reapresentadas como vigentes.
+- Política `consultivo-v5-continuidade-2026-12-11`: as versões e os votos antigos são preservados; a nova geração usa a orientação contextual também quando o modelo exige contingência.
+- Regressão vermelha antes da correção e seis testes novos passaram, incluindo prioridade de etapa, primeira conversa, assunto novo e contingência. A consulta de versões retornou HTTP 202 → 200 com lista válida em produção; não foi confirmada falha no backend atual. A hipótese de cliente antigo aberto permanece apenas uma hipótese.
+
+[Contrato](specs/copiloto-consultivo/continuidade-do-atendimento.md)
+
 ## Contexto do copiloto sob demanda · 11/12/2026
 
 - Reproduzido HTTP 409 `turn_incomplete` na conversa informada. A thread estava na fila de sincronização, sem cópia no espelho.
 - O backend passa a recuperar o prefixo autorizado diretamente do HubSpot quando o espelho não contém um turno íntegro. A referência da conversa e a orientação continuam no Supabase; não há envio ou alteração do CRM.
 - A mesa acompanha HTTP 202 automaticamente e mostra “Preparando contexto da conversa…”. Trocar de conversa cancela a espera. Falhas reais de acesso continuam explícitas.
 - A recuperação compartilha chamadas, confere caixa e versão, pagina até o início do bloco e revalida todas as páginas e textos originais utilizados. Anexo indisponível não bloqueia texto íntegro. Contexto ausente não é inventado.
-- Testes: regressão HTTP vermelha antes da correção; testes do backend, 19 cenários Chromium da interface e SQL em PGlite passaram. A execução PostgreSQL 17, o deploy e a validação final do caso real seguem no workflow desta correção.
+- Testes: regressão HTTP vermelha antes da correção. Na suíte remota passaram 197 testes de backend e 40 de navegador, com zero falhas; um teste de backend dependente do ambiente ficou marcado como não executado. SQL em PGlite e PostgreSQL 17 descartável passaram, incluindo isolamento e exclusão por privacidade.
+- Publicada a revisão `ea7c60cf1ad90ca451bc5775258f5479e5c53b26` pelo [workflow 48789677426](https://github.com/LucasReisVillasBoas/solve-closer-ai/actions/runs/48789677426), concluído com sucesso. O healthcheck confirmou o mesmo SHA. Na entrada real informada, o fluxo retornou `202 → 204 → 200 → 200`: recuperou o contexto, gerou um rascunho com G4OS e recuperou do Supabase exatamente o mesmo ID. O prefixo estava completo. Não houve envio ou alteração do CRM.
 
 [Contrato e aceites](specs/copiloto-consultivo/contexto-sob-demanda.md)
 

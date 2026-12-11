@@ -1,5 +1,6 @@
 // Commercial sources in this stage are suggested checks. Public statements, including
 // statements by the closer, never substitute for a calculator version or an approval.
+import {continuityState,isBriefReturn} from './conversation-continuity.mjs';
 const plain=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const checks={
   buscar_negocio:['Consultar negócio','Localize o processo no HubSpot pela triagem. Confira unidade, garantidora, etapa, responsável, último acordo e ticket. Confira o proprietário na matrícula do App Solve antes de negociar.'],
@@ -91,8 +92,33 @@ export function negotiation(prefix) {
   }
   if(wait && /novidade|algum retorno|ja (?:responde|volt)|como esta o andamento/.test(intent)&&!neg&&!/boleto|comprovante/.test(intent))
     return caseCard('atualizacao','Vou conferir se já houve retorno no seu atendimento e te aviso por aqui.','Há uma nova pergunta sobre a pendência anterior.',[follow],['Confira se a área respondeu no ticket.'],closer('Retomar com a atualização da área responsável.'),{match:/retorno|andamento|atualiz/});
-  if(/^(?:oi+|ola|bom dia|boa tarde|boa noite|tudo bem|como vai|[ !?.,])+$/.test(block))
-    return caseCard('saudacao','Olá! Como posso ajudar você hoje?','A abertura não contém um pedido comercial.',[],['Acolha e ouça o pedido.'],client('Informar o motivo do contato.'),{match:/ajuda|duvida|ola|oi/});
+  if(!file && active.every(isBriefReturn)) {
+    const stage=continuityState(prefix);
+    if(stage==='proposta')return caseCard('retomar_proposta',
+      'Olá! Conseguiu avaliar as condições que conversamos? Qual opção faz mais sentido para você, ou precisa de algum ajuste?',
+      'O cliente retomou uma conversa com proposta anterior. Faça o acompanhamento sem reiniciar o atendimento. Valores e vencimentos anteriores exigem conferência antes de reapresentar condições.',
+      [deal,follow],['Retome a proposta anterior e pergunte qual opção atende ao cliente ou o que precisa ajustar.',
+        'Confira a última proposta e o andamento no HubSpot. Consulte a Calculadora Cross somente se precisar alterar ou reapresentar valores e vencimentos.'],
+      client('Indicar a opção de interesse ou o ajuste necessário.'),{match:/avali|condic|proposta|opcao|opcoes|ajuste/,
+        checks:{[deal]:'Confira o negócio já identificado, a última proposta pública, a versão e a pendência mais recente. Não repita triagem nem trate cifras históricas como vigentes.',
+          [follow]:'Acompanhe a proposta e registre a próxima ação sugerida. Não marque aceite por uma saudação ou por interesse.'}});
+    if(stage==='pendencia')return caseCard('retomar_pendencia','Olá! Vou conferir o andamento da análise do seu atendimento e te atualizar por aqui.',
+      'Há uma conferência anterior pendente. Retome essa pendência em vez de perguntar novamente o motivo do contato.',[deal,follow],
+      ['Confira a pendência e o retorno da área responsável antes de atualizar o cliente.'],closer('Retomar com a atualização conferida.'),{match:/andamento|analis|retorno|atualiz/});
+    if(stage==='assinatura')return caseCard('retomar_assinatura','Olá! Vamos retomar a etapa de assinatura. Você precisa de ajuda para continuar?',
+      'A conversa anterior trata da assinatura. Confira documento e destinatários; não presuma assinatura concluída.',[deal,sign],
+      ['Retome a etapa do documento e confira se há uma dificuldade para continuar.'],client('Informar se precisa de ajuda com a assinatura.'),{match:/assinatura|documento/});
+    if(stage==='pagamento')return caseCard('retomar_pagamento','Olá! Vou conferir o andamento da conferência do pagamento e te atualizar por aqui.',
+      'Retome a conferência anterior sem afirmar crédito ou quitação a partir do histórico.',[deal,finance],
+      ['Confira a pendência anterior com o Financeiro e o próximo retorno.'],closer('Atualizar o cliente após a conferência.'),{match:/pagamento|confer|financeiro/});
+    if(stage==='boleto')return caseCard('retomar_boleto','Olá! Vamos retomar o atendimento sobre o boleto. Você precisa de ajuda com essa etapa?',
+      'A conversa anterior trata do boleto. Confira a mesma parcela antes de orientar ou reenviar.',[deal,follow],
+      ['Retome o pedido de boleto e identifique a dificuldade atual.'],client('Indicar a dificuldade com o boleto.'),{match:/boleto/});
+    if(stage==='atendimento')return caseCard('retomar_atendimento','Olá! Vamos continuar seu atendimento. Qual ponto do que conversamos você precisa conferir?',
+      'Há contexto anterior de atendimento. Retome o ponto pendente sem recomeçar a triagem.',[deal],
+      ['Aproveite os dados e a pendência da conversa anterior.'],client('Esclarecer o ponto pendente.'),{match:/continu|convers|atendimento/});
+    return caseCard('saudacao','Olá! Como posso ajudar você hoje?',stage==='concluido'?'O último retorno humano encerrou o assunto anterior. Identifique se há um novo pedido.':'A abertura não contém um pedido comercial.',[],['Acolha e ouça o pedido.'],client('Informar o motivo do contato.'),{match:/ajuda|duvida|ola|oi/});
+  }
   const ambiguous=/dois imoveis|duas unidades|dois apartamentos|qual (?:das )?unidade|mais de um imovel/.test(block+' '+lastOut);
   const specific=/\b(?:bloco|unidade|apartamento|apto|casa)\s*[:#-]?\s*(?:\d+|[a-z]\b)/.test(block);
   if(ambiguous&&!specific) return caseCard('imovel','Qual é o bloco e a unidade do imóvel que você quer consultar?',

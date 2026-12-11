@@ -6,7 +6,7 @@ import { negotiation } from './copilot-negotiation.mjs';
 // Bearer da chave do workspace e choices[0].message.content. GET /v1/models lista os aliases autorizados.
 const endpoint = new URL('https://llmgateway.g4oscloud.com/v1/chat/completions');
 const defaultModel = 'claude-haiku-4-5-20251001';
-const policyVersion = 'consultivo-v4-cross-2026-11-19';
+const policyVersion = 'consultivo-v5-continuidade-2026-12-11';
 const remoteFailure = () => new CopilotError(502,'model_unavailable','O G4OS não conseguiu concluir a recomendação.');
 const invalidReply = () => new CopilotError(502,'model_output','O G4OS devolveu uma resposta que a mesa não conseguiu validar.');
 
