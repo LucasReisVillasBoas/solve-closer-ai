@@ -53,6 +53,10 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 2.39.2
+      - name: Conferir histórico já aplicado da área compartilhada
+        run: |
+          node --test tests/reconcile-migrations.test.mjs
+          node scripts/reconcile-migrations.mjs
       - name: Aplicar migrações na ordem
         run: |
           set -euo pipefail
