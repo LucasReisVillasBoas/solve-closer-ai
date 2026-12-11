@@ -3,7 +3,7 @@ import { customerTurns } from '../../../shared/customer-turns.mjs';
 import { Icon } from '../../design-system/Icon';
 import { formatTimestamp } from './hubspot';
 import { useConversationHistory } from './useConversationHistory';
-import type { ConversationChanges } from './useConversationChanges';
+import { usePageVisible, type ConversationChanges } from './useConversationChanges';
 import { RecommendationCard } from '../copiloto/RecommendationCard';
 import './live.css';
 
@@ -17,7 +17,8 @@ interface StreamProps { id: string; mobileChat: boolean; open: boolean; refreshI
 export function HubspotStream(props: StreamProps) {
   const desktopVisible = useSyncExternalStore(subscribeViewport, () => desktop.matches);
   const [opened,setOpened] = useState(false);
-  const visible = desktopVisible || props.mobileChat;
+  const pageVisible=usePageVisible();
+  const visible = pageVisible && (desktopVisible || props.mobileChat);
   useEffect(() => {
     if (visible) setOpened(true);
   }, [visible]);
@@ -29,7 +30,7 @@ function ConversationStream({ id, mobileChat, open, refreshId, changes, visible 
   const [newMessages,setNewMessages] = useState(false);
   const anchor = useRef<{id?:string; offset:number; pinned:boolean}>({offset:0,pinned:true});
   const lastScroll = useRef(0);
-  const {messages,more,mirror,incomingId,coverage,loading,error,loadMore,retry} = useConversationHistory(id,refreshId,changes,(mode,arrivals) => {
+  const {messages,more,revisions,coverage,loading,error,loadMore,retry,refreshLatest} = useConversationHistory(id,visible,refreshId,changes,(mode,arrivals) => {
     const el = stream.current;
     if (!el) return;
     const pinned = mode === 'initial' || el.scrollHeight-el.scrollTop-el.clientHeight < 42;
@@ -83,10 +84,10 @@ function ConversationStream({ id, mobileChat, open, refreshId, changes, visible 
             ? <a href={'/api/hubspot/threads/'+id+'/messages/'+encodeURIComponent(message.id)+'/attachments/'+encodeURIComponent(file.fileId)} download>{file.name || 'Baixar anexo'}</a>
             : <span>{file.name || 'Anexo'} · cópia indisponível</span>}</div>)}
         </article>
-        {turn && <RecommendationCard key={JSON.stringify(turn.messageIds)} threadId={id} messageId={turn.lastId}
+        {turn && <RecommendationCard key={JSON.stringify([turn.messageIds,revisions.get(turn.lastId) || 0])} threadId={id} messageId={turn.lastId}
           messageCount={turn.messageIds.length} historyStart={messages[0].id}
-          automatic={open && visible && turn.open}
-          scheduled={mirror} watch={turn.lastId === incomingId}
+          visible={visible} automatic={open && visible && turn.open}
+          onTurnChanged={refreshLatest}
           onEarlier={!loading && more ? loadMore : undefined}/>}
       </Fragment>;
     })}

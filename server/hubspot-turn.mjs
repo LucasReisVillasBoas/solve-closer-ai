@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {compareMessages,customerTurns,isCloserReply,isAutomatedOutgoing} from '../shared/customer-turns.mjs';
 import {ConnectionError} from './discovery.mjs';
-import {participantLabel} from '../supabase/functions/_shared/message-identity.mjs';
+import {participantLabel,messageText} from '../supabase/functions/_shared/message-identity.mjs';
 
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail=(status,code,message)=>new ConnectionError(status,code,message);
@@ -71,7 +71,7 @@ export async function loadHubSpotTurn(connection,threadId,messageId,transport) {
       const author=(await label(sender)) || (kind==='in'?'Contato':'Equipe');
       const automated=isAutomatedOutgoing({kind,author,text,actorId:sender?.actorId||event.createdBy});
       rows.set(event.id,{id:event.id,kind,author,createdAt:new Date(event.createdAt).toISOString(),
-        text:typeof text==='string'?text:(event.attachments?.length?'Mensagem com anexo':'Mensagem sem texto'),
+        text:messageText(text,Boolean(event.attachments?.length)),
         ...(automated?{automated:true}:{}),...(event.attachments?.length?{hasAttachment:true}:{})});
     }
     const next=page.paging?.next?.after;

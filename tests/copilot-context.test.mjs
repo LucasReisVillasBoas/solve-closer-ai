@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createCopilotContext} from '../server/copilot-context.mjs';
 import {loadHubSpotTurn} from '../server/hubspot-turn.mjs';
+import {generateRecommendation} from '../server/copilot-model.mjs';
 
 const scope={version:'33333333-3333-4333-8333-333333333333',inboxId:'12',channelAccountId:'34'};
 const connection={...scope,token:'token_ficticio'};
@@ -29,6 +30,17 @@ test('recupera o bloco completo sem resposta futura nem nota e valida alteraçõ
  assert.deepEqual(context.messages.map(m=>m.id),['0','1','2']);
  assert.equal(await context.valid(),true);fixture.mutate();assert.equal(await context.valid(),false);
  fixture.deny();await assert.rejects(context.valid(),{code:'access'});
+});
+
+test('anexo com texto vazio ou espaços gera orientação de conferência em vez de invalid_turn',async()=>{
+ for(const text of ['', '  \n  ', '\u0000\u0001']) {
+  const context=await loadHubSpotTurn(connection,'123','1',async url=>url.pathname.endsWith('/123')?Response.json(thread):
+   url.pathname.includes('/actors/')?Response.json({name:'Pessoa de teste'}):Response.json({results:[entries[0],message('1','INCOMING',{text,attachments:[{fileId:'55'}]})]}));
+  const result=await generateRecommendation({env:{SOLVE_G4OS_API_KEY:'TESTE_FICTICIO',SOLVE_G4OS_MODEL:'modelo-ficticio'},messages:context.messages,targetId:'1',turnMessageIds:context.turnMessageIds,
+   transport:async()=>Response.json({choices:[{finish_reason:'stop',message:{content:'{}'}}]})});
+  assert.ok(result.tools.some(tool=>tool.id==='revisar_anexo'));
+  assert.match(result.draft,/arquivo|anexo/i);
+ }
 });
 
 test('leitura ao vivo reúne contestação e urgência atravessando lembrete pelo telefone do canal',async()=>{
@@ -132,4 +144,19 @@ test('rotação durante a recuperação impede vincular ou gerar orientação na
  await new Promise(resolve=>setImmediate(resolve));fixture.rotate();fixture.release();await fixture.resolve.close();
  assert.equal((await fixture.resolve({},'123','2')).pending,true);
  await fixture.resolve.close();
+});
+
+test('nova revisão do polling invalida cache e não usa texto antigo do espelho',async()=>{
+ let revision='head-1',loads=0,valid=true;
+ const checkpoint={activeScope:async()=>scope,activeConnection:async()=>connection,recentRevision:()=>revision};
+ const mirror={history:async()=>{assert.fail('O turno interativo deve conferir a origem atual');},visible:async()=>['123'],ensureReference:async()=>true};
+ const resolve=createCopilotContext({mirror,checkpoint,transport:()=>{},loadTurn:async()=>{
+  loads++;return {thread,messages:[{id:'1',kind:'in',text:'Revisão '+revision,createdAt:thread.latestMessageTimestamp}],turnMessageIds:['1'],valid:async()=>valid};
+ }});
+ assert.equal((await resolve({},'123','1')).pending,true);await resolve.close();
+ const initial=await resolve({},'123','1');assert.equal(initial.messages[0].text,'Revisão head-1');
+ revision='head-2';assert.equal((await resolve({},'123','1')).pending,true);await resolve.close();
+ const updated=await resolve({},'123','1');assert.equal(updated.messages[0].text,'Revisão head-2');assert.equal(loads,2);
+ valid=false;assert.equal(await updated.valid(),false);
+ assert.equal((await resolve({},'123','1')).pending,true);await resolve.close();assert.equal(loads,3);
 });

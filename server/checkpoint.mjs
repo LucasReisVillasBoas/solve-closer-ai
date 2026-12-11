@@ -132,7 +132,7 @@ export function createCheckpointMiddleware(env, fetchImpl, readEnvironmentToken 
     }
     if (current?.version !== saved.version) {
       current = { version: saved.version, accessEpoch: 0, membershipEpoch: 0, allowStoredQueue: true,
-        cacheMutation: Promise.resolve(), history: createHistoryWindow(), pageLoads: new Map(), reader: createHubSpotMiddleware({
+        cacheMutation: Promise.resolve(), history: createHistoryWindow(), pageLoads: new Map(), liveHeads:new Map(), reader: createHubSpotMiddleware({
         SOLVE_HUBSPOT_COLD_BATCH:env.SOLVE_HUBSPOT_COLD_BATCH,
         SOLVE_HUBSPOT_TOKEN: saved.token, SOLVE_HUBSPOT_INBOX_ID: saved.inboxId,
         SOLVE_HUBSPOT_CHANNEL_ACCOUNT_ID: saved.channelAccountId,
@@ -199,6 +199,8 @@ export function createCheckpointMiddleware(env, fetchImpl, readEnvironmentToken 
     if (code === 200 && match) {
       if (expected && !expected.valid()) throw new ConnectionError(409, 'changed', 'Atualize a conversa para conferir a entrada.');
       session.history.remember(match[1], new URL(req.url, 'http://localhost').searchParams.get('after'), data);
+      const params=new URL(req.url,'http://localhost').searchParams;
+      if(params.get('fresh')==='1' && !params.has('after'))session.liveHeads.set(match[1],createHash('sha256').update(JSON.stringify(data.messages)).digest('hex'));
     }
     return { code, data };
   }
@@ -235,6 +237,7 @@ export function createCheckpointMiddleware(env, fetchImpl, readEnvironmentToken 
     if(!saved || saved.version!==scope.version)throw new ConnectionError(409,'changed','A conexão mudou durante a leitura.');
     return saved;
   };
+  middleware.recentRevision=threadId=>current?.liveHeads.get(threadId);
   middleware.resolveHistory = async (req, threadId, messageId) => {
     if (!localRequest(req)) throw new ConnectionError(403, 'local_only', 'Acesso restrito à mesa.');
     const session = current, saved = await config();

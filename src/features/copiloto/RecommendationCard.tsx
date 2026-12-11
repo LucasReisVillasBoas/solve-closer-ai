@@ -4,7 +4,7 @@ import { FeedbackPanel } from './FeedbackPanel';
 import { TracePanel } from './TracePanel';
 import { DraftPanel } from './DraftPanel';
 import { VersionComparison } from './VersionComparison';
-import { requestRecommendation, type PendingStatus, type Recommendation } from './api';
+import { RecommendationError, requestRecommendation, type PendingStatus, type Recommendation } from './api';
 import './copiloto.css';
 
 interface Props {
@@ -12,13 +12,13 @@ interface Props {
   messageId: string;
   messageCount: number;
   automatic: boolean;
-  scheduled?: boolean;
-  watch?: boolean;
+  visible: boolean;
+  onTurnChanged: () => void;
   historyStart: string;
   onEarlier?: () => void;
 }
 
-export function RecommendationCard({threadId, messageId, messageCount, automatic, historyStart, onEarlier}: Props) {
+export function RecommendationCard({threadId, messageId, messageCount, automatic, visible, historyStart, onEarlier,onTurnChanged}: Props) {
   const endpoint = '/api/copilot/threads/' + encodeURIComponent(threadId) + '/messages/' + encodeURIComponent(messageId) + '/recommendation';
   const [run, setRun] = useState<Recommendation | null>(null);
   const [requested, setRequested] = useState(0);
@@ -29,11 +29,14 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
   const hasResult = Boolean(run);
 
   useEffect(() => {
+    if (!visible) return;
     if (hasResult && completedRequest.current === requested) return;
     if (!automatic && !requested) { setStage('idle'); return; }
     const controller = new AbortController();
+    let retryTimer: number | undefined;
+    let changedRetries = 0;
     function pending(status: PendingStatus) { if (!controller.signal.aborted) setStage(status); }
-    const timer = window.setTimeout(async () => {
+    async function consult() {
       setStage('reading');
       setError('');
       try {
@@ -51,13 +54,21 @@ export function RecommendationCard({threadId, messageId, messageCount, automatic
         setRun(result);
       } catch (reason) {
         if (!controller.signal.aborted) {
+          if (reason instanceof RecommendationError && ['changed','turn_superseded'].includes(reason.code) && changedRetries < 2) {
+            changedRetries++;
+            setStage('context_loading');
+            onTurnChanged();
+            retryTimer=window.setTimeout(consult,5000);
+            return;
+          }
           setError(errorMessage(reason));
           setStage('error');
         }
       }
-    }, requested ? 0 : 2000);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [endpoint, automatic, requested, hasResult, historyStart]);
+    }
+    const timer=window.setTimeout(consult,requested ? 0 : 2000);
+    return () => { window.clearTimeout(timer); window.clearTimeout(retryTimer); controller.abort(); };
+  }, [endpoint, automatic, visible, requested, hasResult, historyStart,onTurnChanged]);
 
   const ask = () => { setStage('reading'); setRequested(n => n + 1); };
   if (!run && !automatic && stage === 'idle') return <div className="cop-on-demand">

@@ -62,9 +62,14 @@ async function openFixture(t, mobile = false, holdModel = false, conversation = 
     if (target === origin && pathname==='/api/session' && req.method()==='GET') return fulfill({mode:'local',authenticated:false});
     if (target === origin && req.method() === 'GET' && !pathname.startsWith('/api/')) return route.continue();
     if (target === origin && pathname === '/api/hubspot/live') return live ? route.continue() : route.fulfill({status:204});
-    if (target === origin && pathname === '/api/hubspot/threads') return fulfill({threads,updatedAt:'2026-12-11T15:00:00Z',
-      total:3, openCount:2, closedCount:1, nextCursor:null});
+    if (target === origin && pathname === '/api/hubspot/threads') {
+      await options.read?.(new URL(req.url()),threads);
+      if (options.queuePage) return route.fulfill(options.queuePage(new URL(req.url())));
+      return fulfill({threads,updatedAt:'2026-12-11T15:00:00Z',total:3, openCount:2, closedCount:1, nextCursor:null});
+    }
     if (target === origin && /^\/api\/hubspot\/threads\/1[234]\/messages$/.test(pathname)) {
+      await options.read?.(new URL(req.url()),threads);
+      if (options.historyPage) return fulfill(options.historyPage(new URL(req.url())));
       expanded = new URLSearchParams(search).has('after');
       const paged = !pathname.includes('/13/') && conversation === history;
       const earlierNotes = Array.from({length:16},(_,i)=>({...history[3],id:'note-'+i,
@@ -91,6 +96,8 @@ async function openFixture(t, mobile = false, holdModel = false, conversation = 
         return fulfill(run);
       }
       if (req.method() === 'GET') return runs.has(key) ? fulfill(runs.get(key)) : route.fulfill({status:204});
+      const err=options.generationError?.(id);
+      if (err) return route.fulfill({status:409,json:err});
       if (holdModel && thread==='12' && id==='3') await release.promise;
       if (missingModel) return route.fulfill({status:503,json:{code:'model_configuration',error:'Configure a chave do G4OS.'}});
       const run = {...structuredClone(initial),id:'run-'+id+(expanded?'-expanded':''),partial:!expanded,
@@ -103,6 +110,9 @@ async function openFixture(t, mobile = false, holdModel = false, conversation = 
     return route.abort();
   });
   const page = await ctx.newPage();
+  if (options.clock) {
+    await page.clock.install({time:new Date('2026-12-11T12:00:00Z')});
+  }
   page.on('pageerror',e => unexpected.push(e.message));
   await page.addInitScript(() => Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text;}}}));
   page.setDefaultTimeout(7000);
@@ -314,6 +324,157 @@ test('no espelho visível a geração do bloco anterior é descartada quando che
   await page.reload();
   await card.getByText(initial.draft,{exact:true}).waitFor();
   assert.deepEqual(calls.slice(4).map(c=>[c.method,c.id]),[['GET','6']]);
+});
+
+test('polling de cinco segundos sem SSE usa a cabeça nativa, mantém seleção e invalida apenas o prefixo afetado',async t=>{
+  const messages=structuredClone(history), reads=[];
+  let moveHead=false;
+  const {page,calls}=await openFixture(t,false,false,messages,false,true,{read(url,threads){
+    reads.push({path:url.pathname,params:url.searchParams,time:Date.now()});
+    if (moveHead) threads.find(x=>x.id==='13').latestMessageTimestamp='2026-12-12T15:00:00Z';
+  }});
+  const card=page.getByRole('region',{name:'Orientação do copiloto'});
+  await card.getByText(initial.draft,{exact:true}).waitFor();
+  const rendered=await card.elementHandle();
+  const pollingHead=()=>page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/12/messages')&&new URL(r.url()).searchParams.has('fresh'));
+  moveHead=true;
+  await pollingHead();
+  await page.waitForFunction(()=>document.querySelector('.row')?.getAttribute('data-id')==='13');
+  assert.equal(await page.locator('.row[aria-current=true]').getAttribute('data-id'),'12');
+  assert.equal(await rendered.evaluate(el=>el.isConnected),true);
+  assert.deepEqual(calls.map(c=>c.method),['GET','POST']);
+  const headReads=reads.filter(r=>r.path.endsWith('/12/messages'));
+  assert.ok(headReads[1].time-headReads[0].time>=4300 && headReads[1].time-headReads[0].time<7000);
+  messages[2].text='Contestação corrigida no mesmo ID.';
+  await page.getByText(messages[2].text,{exact:true}).waitFor();
+  await card.getByText(initial.draft,{exact:true}).waitFor();
+  assert.equal(await rendered.evaluate(el=>el.isConnected),false);
+  assert.deepEqual(calls.map(c=>[c.id,c.method]),[['3','GET'],['3','POST'],['3','GET']]);
+  messages.push({...messages[2],id:'5',text:'Ainda aguardo retorno.',createdAt:'2026-12-11T12:05:00Z'});
+  await page.getByText(messages.at(-1).text,{exact:true}).waitFor();
+  await card.getByText(initial.draft,{exact:true}).waitFor();
+  assert.deepEqual(calls.slice(-2).map(c=>[c.id,c.method]),[['5','GET'],['5','POST']]);
+  const newest=await card.elementHandle();
+  messages.push({...messages[3],id:'6',text:'Nota posterior.',createdAt:'2026-12-11T12:06:00Z'});
+  await page.getByText('Nota posterior.',{exact:true}).waitFor();
+  assert.equal(await newest.evaluate(el=>el.isConnected),true);
+  messages.splice(messages.findIndex(m=>m.id==='3'),1);
+  await page.getByText('Orientação para as 2 mensagens do cliente',{exact:true}).waitFor({state:'hidden'});
+  assert.equal(await page.getByText('Contestação corrigida no mesmo ID.',{exact:true}).count(),0);
+  assert.ok(reads.every(r=>r.params.get('fresh')==='1'));
+  assert.ok(reads.filter(r=>r.path.endsWith('/threads')).every(r=>Number(r.params.get('limit'))<=10));
+});
+
+test('polling sem sobreposição cancela uma leitura lenta ao ocultar e retoma imediatamente ao voltar',async t=>{
+  const reads=[],hold=Promise.withResolvers(),started=Promise.withResolvers();
+  let block=false;
+  t.after(()=>hold.resolve());
+  const {page}=await openFixture(t,false,false,structuredClone(history),false,false,{async read(url) {
+    reads.push(url.pathname);
+    if (block && url.pathname.endsWith('/12/messages')) {started.resolve();await hold.promise;}
+  }});
+  await page.getByText(initial.draft,{exact:true}).waitFor();
+  block=true;
+  const inFlight=await page.waitForRequest(r=>new URL(r.url()).pathname.endsWith('/12/messages'));
+  await started.promise;
+  const count=reads.filter(p=>p.endsWith('/12/messages')).length;
+  await page.waitForTimeout(5300);
+  assert.equal(reads.filter(p=>p.endsWith('/12/messages')).length,count);
+  const failed=page.waitForEvent('requestfailed',{predicate:r=>r===inFlight});
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));});
+  block=false;hold.resolve();await failed;
+  const hidden=reads.length;
+  await page.waitForTimeout(5300);
+  assert.equal(reads.length,hidden);
+  const resumed=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith('/12/messages'),{timeout:2000});
+  await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,value:false});document.dispatchEvent(new Event('visibilitychange'));});
+  await resumed;
+  await page.locator('.row[data-id="13"]').click();
+  await page.getByText('Posso conferir o cadastro.',{exact:true}).waitFor();
+  const before=reads.filter(p=>p.endsWith('/12/messages')).length;
+  await page.waitForTimeout(5200);
+  assert.equal(reads.filter(p=>p.endsWith('/12/messages')).length,before);
+});
+
+test('turno substituído no servidor relê o histórico e orienta a entrada atual sem clique',async t=>{
+  const messages=structuredClone(history);
+  const {page,calls}=await openFixture(t,false,false,messages,false,true,{generationError(id){
+    if(id!=='3') return;
+    messages.push({...messages[2],id:'5',text:'Complemento mais recente.',createdAt:'2026-12-11T12:05:00Z'});
+    return {code:'turn_superseded',error:'O bloco mudou.'};
+  }});
+  await page.getByText('Complemento mais recente.',{exact:true}).waitFor();
+  await page.getByText(initial.draft,{exact:true}).waitFor();
+  assert.deepEqual(calls.map(c=>[c.id,c.method]),[['3','GET'],['3','POST'],['5','GET'],['5','POST']]);
+});
+
+test('polling da fila filtrada e da conversa preserva páginas antigas carregadas e posição da leitura',async t=>{
+  const msgs=Array.from({length:31},(_,i)=>({...history[1],id:String(i+1),text:'Resposta '+(i+1),
+    createdAt:new Date(Date.UTC(2026,11,11,12,i)).toISOString()}));
+  const reads=[];
+  const {page}=await openFixture(t,false,false,msgs,false,false,{
+    read(url){ reads.push(url); },
+    historyPage(url) {
+      return url.searchParams.has('after') ? {messages:msgs.slice(0,11),nextAfter:null} : {messages:msgs.slice(-20),nextAfter:'anteriores'};
+    }
+  });
+  await page.getByRole('searchbox').fill('Atendimento');
+  await page.locator('.filters button').filter({hasText:'Abertas'}).click();
+  await page.getByRole('button',{name:'Carregar mensagens anteriores'}).click();
+  const old=page.locator('#stream [data-message-id="1"]');
+  await old.waitFor();
+  const stream=page.locator('#stream');
+  const top=await stream.evaluate(el=>{el.scrollTop=350;return el.scrollTop;});
+  const mark=reads.length;
+  const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/12/messages')&&new URL(r.url()).searchParams.has('fresh'));
+  await response;
+  await page.waitForTimeout(350);
+  assert.equal(await old.isVisible(),true);
+  assert.equal(await stream.locator('article').count(),31);
+  assert.ok(Math.abs(await stream.evaluate(el=>el.scrollTop)-top)<4);
+  const head=reads.slice(mark).filter(u=>u.pathname==='/api/hubspot/threads');
+  assert.ok(head.length);
+  assert.ok(head.every(u=>u.searchParams.get('fresh')==='1' && u.searchParams.get('status')==='OPEN' &&
+    u.searchParams.get('q')==='Atendimento' && Number(u.searchParams.get('limit'))<=10));
+});
+
+test('polling por mais de cinco minutos renova o cursor e recupera uma continuação expirada sem limpar a seleção',async t=>{
+  let snapshot=0, expired=0, evictNext=false;
+  const threads=Array.from({length:47},(_,i)=>({id:String(i+12),name:'Teste '+i,status:'OPEN',preview:'Mensagem',
+    latestMessageTimestamp:new Date(Date.UTC(2026,11,11,12,0,-i)).toISOString()}));
+  const {page}=await openFixture(t,false,false,[history[1]],false,false,{clock:true,queuePage(url){
+    const cursor=url.searchParams.get('cursor');
+    const [version,offset]=cursor ? cursor.split(':').map(Number) : [++snapshot,0];
+    if (cursor && (evictNext || snapshot-version>=60)) {
+      evictNext=false; expired++;
+      return {status:409,json:{code:'queue_cursor',error:'Snapshot expirado de teste.'}};
+    }
+    const last=offset+10;
+    return {json:{threads:threads.slice(offset,last),total:threads.length,openCount:47,closedCount:0,
+      updatedAt:'2026-12-11T12:10:00Z',nextCursor:last<threads.length ? version+':'+last : null}};
+  }});
+  await page.locator('.row[data-id="31"]').waitFor();
+  await page.clock.pauseAt(new Date('2026-12-11T12:01:00Z'));
+  for (let i=0;i<65;i++) {
+    const read=page.waitForResponse(r=>{const u=new URL(r.url());return u.pathname==='/api/hubspot/threads'&&u.searchParams.has('fresh');});
+    await page.clock.runFor(5000);await read;
+  }
+  assert.ok(snapshot>=66);
+  await page.evaluate(()=>{
+    window.lostSelection=false;
+    const check=()=>{if(!document.querySelector('.row[aria-current=true][data-id="12"]')) window.lostSelection=true;};
+    new MutationObserver(check).observe(document.querySelector('.queue'),{childList:true,subtree:true,attributes:true});
+  });
+  const more=page.getByRole('button',{name:'Carregar mais conversas'});
+  await more.dispatchEvent('click');
+  await page.locator('.row[data-id="51"]').waitFor();
+  assert.equal(expired,0);
+  evictNext=true;
+  await more.dispatchEvent('click');
+  await page.locator('.row[data-id="58"]').waitFor();
+  assert.equal(expired,1);
+  assert.equal(await page.locator('.row').count(),47);
+  assert.equal(await page.evaluate(()=>window.lostSelection),false);
 });
 
 const negotiation = {

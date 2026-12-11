@@ -1,6 +1,7 @@
 import { customerTurns, isCloserReply, isAutomatedOutgoing } from '../shared/customer-turns.mjs';
 import { negotiation } from './copilot-negotiation.mjs';
 import {continuityAnchors} from './conversation-continuity.mjs';
+import {messageText} from '../supabase/functions/_shared/message-identity.mjs';
 
 const standardTools = {
   buscar_negocio: 'Consultar negócio',
@@ -99,7 +100,7 @@ export function conversationPrefix(messages,targetId,partial,secrets=[],turnMess
   if (!Array.isArray(messages) || typeof targetId!=='string' || !targetId) throw invalid();
   const pos=messages.findIndex(m=>m?.id===targetId);
   const target=messages[pos];
-  if (!target || target.kind!=='in' || typeof target.text!=='string' || !target.text.trim() || !Number.isFinite(Date.parse(target.createdAt))) throw invalid();
+  if (!target || target.kind!=='in' || typeof target.text!=='string' || !Number.isFinite(Date.parse(target.createdAt))) throw invalid();
   const cutoff=Date.parse(target.createdAt);
   const eligible=messages.slice(0,pos+1).filter(m=>['in','out'].includes(m?.kind) && typeof m.text==='string'
     && Number.isFinite(Date.parse(m.createdAt)) && Date.parse(m.createdAt)<=cutoff);
@@ -121,7 +122,8 @@ export function conversationPrefix(messages,targetId,partial,secrets=[],turnMess
   let incomplete=Boolean(partial);
   let remaining=12000;
   for (const m of eligible.filter(m=>active.has(m.id))) {
-    const complete=maskText(m.text,names);
+    const attached=m.hasAttachment===true||m.attachments?.length>0;
+    const complete=maskText(messageText(m.text,attached),names)||messageText(null,attached);
     if (!complete) throw invalid();
     if (complete.length>remaining) throw overLimit();
     remaining-=complete.length;
@@ -134,7 +136,8 @@ export function conversationPrefix(messages,targetId,partial,secrets=[],turnMess
   if (recent.length<context.length) incomplete=true;
   for (const m of [...anchors,...recent.filter(message=>!anchorIds.has(message.id)).reverse()]) {
     if (!remaining) { incomplete=true; break; }
-    const complete=maskText(m.text,names);
+    const attached=m.hasAttachment===true||m.attachments?.length>0;
+    const complete=maskText(messageText(m.text,attached),names)||messageText(null,attached);
     const text=complete.slice(0,Math.min(1600,remaining));
     if (text.length<complete.length) incomplete=true;
     remaining-=text.length;

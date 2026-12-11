@@ -9,7 +9,8 @@ const fold=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export function queueFilters(params) {
   const limit=params.get('limit') ?? '10', status=params.get('status'), q=fold((params.get('q') ?? '').trim());
   if (!/^(?:[1-9]|10)$/.test(limit) || (status!==null && !['OPEN','CLOSED'].includes(status)) || q.length>200
-    || [...params.keys()].some(k=>!['limit','q','status','cursor'].includes(k) || params.getAll(k).length!==1)) {
+    || (params.has('fresh') && params.get('fresh')!=='1')
+    || [...params.keys()].some(k=>!['limit','q','status','cursor','fresh'].includes(k) || params.getAll(k).length!==1)) {
     throw new QueueError(400,'queue_filters','Confira os filtros e o tamanho da página da fila.');
   }
   return {limit:Number(limit),status,q};

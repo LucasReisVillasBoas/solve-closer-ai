@@ -1,5 +1,15 @@
 # Solve Cross · tarefas do copiloto consultivo
 
+## Atualização recente e entradas sem texto · 11/12/2026
+
+- Reproduzido o `invalid_turn` com entrada recebida contendo anexo e texto vazio/espaços. A normalização agora identifica mensagem com anexo ou sem texto, preservando o conteúdo bruto e orientando conferência sem inventar o que há no arquivo.
+- A conversa visível e a fila consultam a origem com `fresh=1` a cada cinco segundos, além do SSE. Consultas não se sobrepõem; pausar a aba ou sair da conversa cancela o trabalho e o retorno refaz a leitura.
+- O contexto interativo do copiloto é conferido no HubSpot, e o hash da cabeça recente invalida o cache quando há mudança. A política `consultivo-v7-recente-5s-2026-12-11` conserva versões anteriores. Uma consulta sem mudança não dispara nova inferência.
+- As correções de revisão preservam catálogo inicial completo, seleção, rolagem, filtros e paginação mesmo após expiração de cursor. Fila atualiza por janela de atividade após conferir a cobertura inicial, sem varrer prévias desnecessariamente.
+- Regressões de anexo vazio, espelho antigo, chegada sem SSE, rede lenta, ocultação/retorno e paginação após 325 segundos passaram nos testes locais e na revisão independente. Publicação e conferência final no ambiente hospedado seguem no workflow desta entrega.
+
+[Contrato e aceites](specs/copiloto-consultivo/atualizacao-cinco-segundos.md)
+
 ## Geração automática do bloco ativo · 11/12/2026
 
 - Reproduzidas duas causas no caso informado: o lembrete pelo número do WhatsApp era classificado como resposta humana, dividindo o pedido; e a interface de espelho aguardava um worker ausente, em vez de gerar a orientação ao receber HTTP 204.
@@ -7,6 +17,8 @@
 - A classificação compartilhada reconhece o lembrete operacional pelo número do canal, além da identidade de bot. Frontend, prefixo, leitura ao vivo e espelho usam a mesma regra. A resposta humana continua encerrando o bloco.
 - A contestação de cobranças e a urgência têm prioridade sobre os dados antigos da triagem. A orientação pede conferir negócio, competências, parcelas e acordo se existir, sem assumir dívida nem crédito. Uma geração concorrente retorna HTTP 202 e a mesa acompanha o andamento.
 - Política `consultivo-v6-bloco-ativo-2026-12-11`; versões e avaliações existentes permanecem preservadas. Regressões de agrupamento e de geração no espelho ficaram vermelhas antes da correção e passaram depois.
+- Publicada a revisão `31ed90fa14e2edabda339736082bc6d33f82e52b` pelo [workflow 48806627142](https://github.com/LucasReisVillasBoas/solve-closer-ai/actions/runs/48806627142), concluído com sucesso. Passaram 213 testes de backend e 40 de navegador; um teste de backend dependente do ambiente ficou sem execução, sem falhas. A recuperação do deploy reconhece somente o par revisado de versão/nome da migração adjacente já aplicada, sem executar seu SQL.
+- Validação real em Chromium, na aplicação publicada: fila móvel → busca do caso → abrir conversa, sem clicar em solicitar orientação. A mesa fez um único POST automático e reuniu 14 entradas no mesmo bloco, incluindo a urgência informada. A resposta tratou de urgência e cobranças, sugeriu consultar o negócio e revisar o anexo, e o GET seguinte recuperou o mesmo ID salvo no Supabase. Zero POSTs para recomendações de outras conversas, zero envios de WhatsApp e zero alterações no CRM.
 
 [Contrato e aceites](specs/copiloto-consultivo/geracao-automatica-do-bloco.md)
 

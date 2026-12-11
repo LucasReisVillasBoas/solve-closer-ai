@@ -1,4 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+
+export const pollIntervalMs = 5000;
+function subscribeVisibility(notify: () => void) {
+  document.addEventListener('visibilitychange',notify);
+  return () => document.removeEventListener('visibilitychange',notify);
+}
+export function usePageVisible() {
+  return useSyncExternalStore(subscribeVisibility, () => !document.hidden);
+}
 
 export interface ConversationChanges {
   sequence: number;
@@ -44,22 +53,11 @@ export function useConversationChanges(enabled: boolean) {
       reset = true;
       publish();
     }
-    let hiddenAt = 0;
-    function refreshOnReturn() {
-      if (document.hidden) {
-        hiddenAt = Date.now();
-      } else if (hiddenAt) {
-        if (feed.readyState !== EventSource.OPEN && Date.now() - hiddenAt >= 30_000) resetSnapshot();
-        hiddenAt = 0;
-      }
-    }
     feed.addEventListener('change', changed);
     feed.addEventListener('reset', resetSnapshot);
-    document.addEventListener('visibilitychange', refreshOnReturn);
     return () => {
       feed.close();
       window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', refreshOnReturn);
     };
   }, [enabled]);
   return changes;

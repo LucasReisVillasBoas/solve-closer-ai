@@ -1,5 +1,4 @@
 import {createHash} from 'node:crypto';
-import {mirrorTurn} from './mirror-turn.mjs';
 import {loadHubSpotTurn} from './hubspot-turn.mjs';
 import {ConnectionError} from './discovery.mjs';
 
@@ -11,19 +10,12 @@ export function createCopilotContext({mirror,checkpoint,transport,loadTurn=loadH
   async function resolve(req,threadId,messageId) {
     if(!mirror)return checkpoint.resolveHistory(req,threadId,messageId);
     const currentScope=()=>checkpoint.activeScope(req),scope=await currentScope();
-    const key=digest([scope,threadId,messageId]),cached=work.get(key);
+    const key=digest([scope,threadId,messageId,checkpoint.recentRevision?.(threadId)]),cached=work.get(key);
     if(cached && cached.expires>now()) {
       if(cached.error)throw cached.error;
       return cached.context || pending();
     }
     if(cached)work.delete(key);
-    const context=await mirrorTurn(mirror,scope,threadId,messageId,{currentScope});
-    if(context && !context.turnIncomplete)return context;
-    const shared=work.get(key);
-    if(shared && shared.expires>now()) {
-      if(shared.error)throw shared.error;
-      return shared.context || pending();
-    }
     if(work.size>=100) {
       for(const [id,value] of work)if(value.expires<=now())work.delete(id);
       if(work.size>=100)throw new ConnectionError(503,'context_busy','A recuperação está ocupada. Tente novamente em instantes.');
@@ -40,9 +32,12 @@ export function createCopilotContext({mirror,checkpoint,transport,loadTurn=loadH
       if(!await mirror.ensureReference(scope,restored.thread))throw new ConnectionError(403,'access','Não foi possível confirmar o vínculo da conversa.');
       const {thread,valid,...prefix}=restored;
       entry.context={...prefix,scope:digest([scope.inboxId,scope.channelAccountId,scope.version]),mirrorScope:scope,valid:async()=>{
-        if((await currentScope()).version!==scope.version)return false;
-        if(!(await mirror.visible(scope,[threadId])).includes(threadId))return false;
-        return await valid() && (await currentScope()).version===scope.version;
+        try {
+          const allowed=(await currentScope()).version===scope.version && (await mirror.visible(scope,[threadId])).includes(threadId);
+          const current=allowed && await valid() && (await currentScope()).version===scope.version;
+          if(!current && work.get(key)===entry)work.delete(key);
+          return current;
+        }catch(error){if(work.get(key)===entry)work.delete(key);throw error;}
       }};
     })().catch(error=>{entry.error=error;}).finally(()=>{entry.expires=now()+(entry.error?3000:30000);});
     return pending();

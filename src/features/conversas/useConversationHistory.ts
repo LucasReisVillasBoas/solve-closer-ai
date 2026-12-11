@@ -1,67 +1,90 @@
 import { useEffect, useRef, useState } from 'react';
 import { compareMessages } from '../../../shared/customer-turns.mjs';
 import { errorMessage, HubspotReadError, readHubspot, type HistoryPage, type HubspotMessage } from './hubspot';
-import type { ConversationChanges } from './useConversationChanges';
+import { pollIntervalMs, type ConversationChanges } from './useConversationChanges';
 import {historyPage as pageSize} from './pagination';
 
 type Update = 'initial' | 'earlier' | 'live';
-type History = { messages: HubspotMessage[]; more: boolean; mirror: boolean; incomingId?: string; coverage?:HistoryPage['coverage'] };
-const empty: History = {messages: [], more: false, mirror: false};
+type History = { messages: HubspotMessage[]; more: boolean; revisions: Map<string,number>; coverage?:HistoryPage['coverage'] };
+const empty: History = {messages: [], more: false, revisions:new Map()};
 
 function ordered(rows: HubspotMessage[]) {
   return [...new Map(rows.map(row => [row.id,row])).values()].sort(compareMessages);
 }
+function content(row:HubspotMessage) {
+  return JSON.stringify([row.id,row.kind,row.createdAt,row.author,!!row.automated,row.text,
+    row.attachments?.map(a=>[a.fileId,a.name,a.status]) || []]);
+}
 
-export function useConversationHistory(id: string, refreshId: number, changes: ConversationChanges, onUpdate: (mode: Update, arrivals: boolean) => void) {
+export function useConversationHistory(id: string, visible:boolean, refreshId: number, changes: ConversationChanges, onUpdate: (mode: Update, arrivals: boolean) => void) {
   const [data,setData] = useState(empty);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
-  const active = useRef<{loadMore:()=>void; retry:()=>void; refresh:(reset:boolean)=>void; revoke:()=>void} | null>(null);
+  const active = useRef<{loadMore:()=>void; retry:()=>void; refresh:(reset:boolean)=>void; revoke:()=>void; resume:()=>void; pause:()=>void; poll:()=>void} | null>(null);
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
 
   useEffect(() => {
-    const controller = new AbortController();
-    const {signal} = controller;
+    let controller = new AbortController();
+    let paused = true, revoked = false, removed = false, revision = 0;
     let shown: HubspotMessage[] = [];
     let spare: HubspotMessage[] = [];
     let after: string | null = null;
-    let mirror = false;
     let coverage:HistoryPage['coverage'];
-    let incomingId: string | undefined;
+    let revisions = new Map<string,number>();
     let loadingPage = false;
     let pendingRefresh: 'latest' | 'reset' | undefined;
     let retry = () => { void extend(true); };
+    let lastMetadata = '';
     function publish(mode: Update, next: HubspotMessage[]) {
-      if (signal.aborted) return;
+      if (paused || revoked) return;
+      const metadata=JSON.stringify([!!after || !!spare.length,coverage]);
+      if (mode==='live' && next.length===shown.length && next.every((m,i)=>content(m)===content(shown[i]))) {
+        if (metadata!==lastMetadata) setData({messages:shown, more:!!after || !!spare.length, revisions,coverage});
+        lastMetadata=metadata;
+        return;
+      }
+      lastMetadata=metadata;
       const previous = shown.at(-1);
       const arrivals = !!previous && !!next.length && compareMessages(next[next.length - 1],previous) > 0;
-      if (mode === 'live' && previous) {
-        const known = new Set(shown.map(message => message.id));
-        for (const message of next) {
-          if (message.kind === 'in' && !known.has(message.id) && compareMessages(message,shown[0]) >= 0) incomingId = message.id;
+      if (mode === 'live') {
+        const latest = new Map(next.map(m=>[m.id,m]));
+        const changed:HubspotMessage[] = [];
+        for (const old of shown) {
+          const current=latest.get(old.id);
+          if (!current) changed.push(old);
+          else if (content(old)!==content(current)) changed.push(old,current);
+        }
+        const known = new Set(shown.map(m => m.id));
+        if (previous) changed.push(...next.filter(m=>!known.has(m.id) && compareMessages(m,previous)<=0));
+        if (changed.length) {
+          const earliest = changed.sort(compareMessages)[0];
+          revision++;
+          revisions = new Map(next.map(m=>[m.id,compareMessages(m,earliest)>=0 ? revision : revisions.get(m.id) || 0]));
         }
       }
       onUpdateRef.current(mode, arrivals);
       shown = next;
-      setData({messages:shown, more:!!after || !!spare.length, mirror, incomingId,coverage});
+      setData({messages:shown, more:!!after || !!spare.length, revisions,coverage});
     }
-    async function page(cursor: string | null) {
+    async function page(cursor: string | null, signal:AbortSignal) {
       const params = new URLSearchParams({limit:String(pageSize)});
       if (cursor) params.set('after',cursor);
+      else params.set('fresh','1');
       return readHubspot<HistoryPage>('/'+encodeURIComponent(id)+'/messages?'+params,signal);
     }
     function failure(reason: unknown) {
-      if (signal.aborted) return;
-      if (reason instanceof HubspotReadError && [401,403,404,409,503].includes(reason.status)) {
+      if (paused || revoked) return;
+      if (reason instanceof HubspotReadError && [401,403,404,409].includes(reason.status)) {
         shown = []; spare = []; after = null;
+        revoked = true;
         setData(empty);
       }
       setError(errorMessage(reason));
     }
-    function done() {
-      loadingPage = false;
+    function done(signal:AbortSignal) {
       if (signal.aborted) return;
+      loadingPage = false;
       setLoading(false);
       if (pendingRefresh) {
         const reset = pendingRefresh === 'reset';
@@ -70,7 +93,8 @@ export function useConversationHistory(id: string, refreshId: number, changes: C
       }
     }
     async function extend(initial: boolean) {
-      if (loadingPage || signal.aborted) return;
+      if (loadingPage || paused || revoked) return;
+      const {signal} = controller;
       const goal = initial ? pageSize : shown.length + pageSize;
       loadingPage = true;
       setLoading(true);
@@ -84,10 +108,9 @@ export function useConversationHistory(id: string, refreshId: number, changes: C
             if (!first && !after) break;
             if (after && visited.has(after)) throw new Error('A página de mensagens se repetiu. Atualize a conversa.');
             if (after) visited.add(after);
-            const result = await page(first ? null : after);
+            const result = await page(first ? null : after,signal);
             if (signal.aborted) return;
             first = false;
-            mirror = result.source === 'mirror' || result.scheduled === true;
             coverage=result.coverage;
             const known = new Set(shown.map(row => row.id));
             spare = ordered(result.messages).filter(row => !known.has(row.id));
@@ -100,19 +123,21 @@ export function useConversationHistory(id: string, refreshId: number, changes: C
           if (!after && !spare.length) break;
         }
       } catch (reason) {
+        if (signal.aborted) return;
         retry = () => { if (!shown.length) void extend(true); else void updateLatest(true); };
         if (shown.length && reason instanceof HubspotReadError && reason.code === 'history_cursor') pendingRefresh = 'reset';
         else failure(reason);
-      } finally {done();}
+      } finally {done(signal);}
     }
     async function updateLatest(reset: boolean) {
+      if (paused || revoked) return;
+      const {signal} = controller;
       if (loadingPage) {
         if (!pendingRefresh || reset) pendingRefresh = reset ? 'reset' : 'latest';
         return;
       }
       if (!shown.length) {void extend(true); return;}
       loadingPage = true;
-      setError('');
       const firstVisible = shown[0];
       const previous = new Set(shown.map(row => row.id));
       let cursor: string | null = null;
@@ -120,9 +145,8 @@ export function useConversationHistory(id: string, refreshId: number, changes: C
       const visited = new Set<string>();
       try {
         do {
-          const result = await page(cursor);
+          const result = await page(cursor,signal);
           if (signal.aborted) return;
-          mirror = result.source === 'mirror' || result.scheduled === true;
           coverage=result.coverage;
           rows.push(...result.messages);
           cursor = result.nextAfter;
@@ -130,6 +154,7 @@ export function useConversationHistory(id: string, refreshId: number, changes: C
           if (cursor) visited.add(cursor);
           if (reset ? result.messages.some(m=>compareMessages(m,firstVisible)<=0) : result.messages.some(m=>previous.has(m.id))) break;
         } while (cursor);
+        setError('');
         const fresh = ordered(rows);
         if (reset || !fresh.some(m=>previous.has(m.id))) {
           const before = fresh.filter(m=>compareMessages(m,firstVisible)<0);
@@ -141,27 +166,47 @@ export function useConversationHistory(id: string, refreshId: number, changes: C
           after = cursor;
           publish('live',fresh.slice(cut));
         } else {
-          publish('live',ordered([...shown,...fresh]));
+          const older = cursor && fresh.length ? shown.filter(m=>compareMessages(m,fresh[0])<0) : [];
+          if (!older.length) {after=cursor; spare=[];}
+          const next = ordered([...older,...fresh]);
+          publish('live',next);
         }
       } catch (reason) {
+        if (signal.aborted) return;
         retry = () => {void updateLatest(true);};
         failure(reason);
-      } finally {done();}
+      } finally {done(signal);}
     }
     active.current = {
       loadMore: () => {void extend(false);},
-      retry: () => retry(),
-      refresh: reset => {void updateLatest(reset);},
+      retry: () => {if (!removed) {revoked=false; retry();}},
+      refresh: reset => {if (reset && !removed) revoked=false; void updateLatest(reset);},
+      poll: () => {if (!loadingPage) void updateLatest(false);},
+      resume: () => {
+        if (!paused || revoked) return;
+        paused=false;
+        controller=new AbortController();
+        void updateLatest(false);
+      },
+      pause: () => {paused=true; controller.abort(); loadingPage=false; pendingRefresh=undefined;},
       revoke: () => {
+        removed=revoked=true;
         controller.abort();
         setData(empty);
         setError('A conversa saiu da caixa de WhatsApp.');
         setLoading(false);
       }
     };
-    void extend(true);
     return () => {controller.abort();active.current = null;};
   }, [id]);
+
+  useEffect(() => {
+    const reader=active.current;
+    if (!visible || !reader) return;
+    reader.resume();
+    const timer=window.setInterval(reader.poll,pollIntervalMs);
+    return () => { window.clearInterval(timer); reader.pause(); };
+  },[id,visible]);
 
   const lastRefresh = useRef(refreshId);
   useEffect(() => {
@@ -178,5 +223,6 @@ export function useConversationHistory(id: string, refreshId: number, changes: C
     lastChange.current = changes.sequence;
   }, [id, changes]);
 
-  return {...data, loading, error, loadMore:() => active.current?.loadMore(), retry:() => active.current?.retry()};
+  const refreshLatest=useRef(()=>active.current?.refresh(false)).current;
+  return {...data, loading, error, refreshLatest, loadMore:() => active.current?.loadMore(), retry:() => active.current?.retry()};
 }

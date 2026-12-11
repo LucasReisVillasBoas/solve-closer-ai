@@ -4,6 +4,10 @@ export function participantLabel(person,actorName='') {
   return [person?.name,actorName,person?.deliveryIdentifier?.value].find(value=>typeof value==='string'&&value.trim())?.trim()||'';
 }
 
+export function messageText(value,hasAttachment=false) {
+  return typeof value==='string'&&value.trim()?value.trim():hasAttachment?'Mensagem com anexo':'Mensagem sem texto';
+}
+
 // The workflow reminder may use the channel's telephone identity instead of a bot actor.
 // Require that identity and the complete operational wording; human replies remain boundaries.
 export function isAutomatedOutgoing(message) {

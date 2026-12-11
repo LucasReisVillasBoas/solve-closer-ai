@@ -40,6 +40,8 @@ Somente as execuções de promoção gravam no ambiente produtivo. A exclusivida
 
 A sincronização periódica usa o agendador do Supabase. O workflow auxiliar de captura serve para acionamento manual. O plano gratuito do Render pode suspender a mesa por inatividade e tem retomada a frio. Na conversa aberta e visível, o bloco ativo gera a orientação automaticamente após estabilizar as entradas; a mesa consulta primeiro a versão salva. O histórico continua sob demanda. Não há geração por serviço dedicado para conversas não abertas nesta demonstração gratuita. Os consumos de Supabase, G4OS, HubSpot e GitHub seguem as respectivas franquias e condições das contas.
 
+A fila e a conversa em uso consultam o HubSpot a cada cinco segundos com leitura recente (`fresh=1`), sem depender da chegada de eventos ao espelho. A aplicação pausa essa consulta ao ocultar a aba ou a conversa e retoma ao voltar. O SSE continua como sinal adicional. O contexto do copiloto é conferido na origem; o sincronizador mantém o arquivo de mensagens e anexos no Supabase. A assinatura do webhook continua opcional e ainda depende do segredo do aplicativo HubSpot.
+
 ## Recuperação e pendências
 
 Para restaurar a lógica de uma revisão anterior, reverta o commit com `git revert`, valide e promova o novo commit para `main`. A sequência normal publica o novo SHA e preserva os dados. As migrações desta entrega são aditivas. A troca de token ou caixa exige a conferência explícita da conexão, pois a versão vincula o histórico e as avaliações.

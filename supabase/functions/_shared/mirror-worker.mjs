@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {sha} from './mirror-signature.mjs';
-import {isAutomatedOutgoing,participantLabel} from './message-identity.mjs';
+import {isAutomatedOutgoing,participantLabel,messageText} from './message-identity.mjs';
 
 const root='https://api.hubapi.com';
 const conv='/conversations/v3/conversations/';
@@ -142,7 +142,7 @@ export async function executeJob(job,cfg,{write,fetchImpl,storeStream,copyStream
     if(kind&&!original.archived){
       const sender=original.senders?.[0],author=await name(sender)||(kind==='in'?'Contato':'Equipe');
       const automated=isAutomatedOutgoing({kind,author,text:raw.originalContent?.text||original.text,actorId:sender?.actorId||original.createdBy});
-      projection={id:original.id,kind,createdAt:iso(original.createdAt),author,text:raw.originalContent?.text||original.text||(media.length?'Mensagem com anexo':'Mensagem sem texto'),
+      projection={id:original.id,kind,createdAt:iso(original.createdAt),author,text:messageText(raw.originalContent?.text||original.text,media.length>0),
         ...(automated?{automated:true}:{}),...(media.length?{attachments:media.map(({object,...visible})=>visible)}:{})};
       if(!contact&&!cp.after)contact=kind==='in'?await name(sender):kind==='out'?await name(original.recipients?.[0]):null;
     }

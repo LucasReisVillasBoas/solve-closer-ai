@@ -46,6 +46,20 @@ function body(event) {
   return event.text?.trim() || (event.attachments?.length ? 'Mensagem com anexo' : 'Mensagem sem texto');
 }
 
+function fileName(value) {
+  const name=typeof value==='string'?value.trim():'';
+  return name && !/^https?:\/\//i.test(name)?name.slice(0,255):undefined;
+}
+
+function fileReferences(event) {
+  if(!Array.isArray(event.attachments))return [];
+  return event.attachments.map(file=>{
+    const fileId=String(file?.fileId??file?.id??''),name=fileName(file?.name??file?.fileName);
+    return {...(/^\d{1,32}$/.test(fileId)?{fileId}:{}),
+      ...(name?{name}:{}),status:'unavailable'};
+  });
+}
+
 function newest(a, b) {
   return Date.parse(b.latestMessageTimestamp) - Date.parse(a.latestMessageTimestamp)
     || String(b.id).localeCompare(String(a.id), 'en', { numeric: true });
@@ -66,6 +80,10 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
   let index=[], rowsById=new Map(), updatedAt, indexMirrored=false;
   let metadataJob;
   const metadataWork={};
+  const liveWork={};
+  let liveJob, liveCheckedAt, liveBoundary, liveHadFullPage;
+  const readingPages=new Map();
+  const attachmentAnchors=new Map();
   let refreshSequence=0, lastPublished=0;
   async function mirroredRead(method,...args) {
     if (typeof mirror?.[method]!=='function') return null;
@@ -116,6 +134,17 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
     };
   }
 
+  function collectThreads(recent,previous=[]) {
+    const latest=new Map(previous.map(t=>[String(t.id),t]));
+    for (const thread of results(recent)) {
+      if (String(thread.inboxId)!==inbox || String(thread.originalChannelAccountId)!==account || thread.archived ||
+          !/^\d+$/.test(thread.id) || !timestamp(thread.latestMessageTimestamp)) continue;
+      const id=String(thread.id),existing=latest.get(id);
+      if(!existing || newest(thread,existing)<=0) latest.set(id,thread);
+    }
+    return [...latest.values()].sort(newest).slice(0,size);
+  }
+
   async function topThreads() {
     // Timestamp sorting is ascending, and the documented "after" cursor is for ID sorting.
     // A complete recent window often answers the query in one call. Otherwise page by ID
@@ -124,35 +153,26 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
     const base = { inboxId: inbox, archived: 'false', limit: String(pageSize) };
     const recent = await get('threads', { ...base, sort: 'latestMessageTimestamp',
       latestMessageTimestampAfter: new Date(Date.now() - 86400000).toISOString() });
-    let top = [];
-    function include(page) {
-      const latest = new Map(top.map(thread => [String(thread.id), thread]));
-      for (const thread of results(page)) {
-        if (String(thread.inboxId) !== inbox || String(thread.originalChannelAccountId) !== account || thread.archived) continue;
-        if (!/^\d+$/.test(thread.id) || !timestamp(thread.latestMessageTimestamp)) continue;
-        const id = String(thread.id);
-        const previous = latest.get(id);
-        if (!previous || newest(thread, previous) <= 0) latest.set(id, thread);
-      }
-      top = [...latest.values()].sort(newest).slice(0, size);
-    }
-    include(recent);
+    const top = collectThreads(recent);
     if (top.length < size || recent.paging?.next || recent.results.length === pageSize) {
-      top = [];
-      const cursors = new Set();
-      const params = { ...base, sort: 'id' };
-      do {
-        const page = await get('threads', params);
-        include(page);
-        const next = page.paging?.next;
-        if (!next) break;
-        const after = String(next.after ?? '');
-        if (!after || cursors.has(after)) throw unavailable();
-        cursors.add(after);
-        params.after = after;
-      } while (true);
+      return catalogById();
     }
     return top;
+  }
+  async function catalogById() {
+    let top=[];
+    const cursors=new Set();
+    const params={inboxId:inbox,archived:'false',limit:'500',sort:'id'};
+    for (;;) {
+      const page=await get('threads',params);
+      top=collectThreads(page,top);
+      const next=page.paging?.next;
+      if(!next)return top;
+      const after=String(next.after??'');
+      if(!after || cursors.has(after))throw unavailable();
+      cursors.add(after);
+      params.after=after;
+    }
   }
   function basicRow(thread) {
     const id=String(thread.id);
@@ -165,7 +185,7 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
     const row=basicRow(t), known=previews.get(row.id);
     return known?.revision===revisionOf(t) && known.expires>Date.now()?{...row,...known.fields}:row;
   }
-  async function enrichRows(top, verifyMembership=false) {
+  async function enrichRows(top, verifyMembership=false, reuseRevision=false) {
     const started=membershipRevision;
     const label = actors();
     const threads = new Array(top.length);
@@ -180,7 +200,7 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
       if (stopAfterRateLimit) return { ...row, previewUnavailable: true };
       try {
         if (verifyMembership) await checkMembership(id);
-        if (known?.revision === revision && known.expires > Date.now()) return { ...row,...known.fields };
+        if (known?.revision === revision && (reuseRevision || known.expires > Date.now())) return { ...row,...known.fields };
         const events = visibleEvents(await pageMessages(id), account);
         const participant = events.find(event => event.type === 'MESSAGE' && event.direction === 'INCOMING')?.senders?.[0]
           || events.find(event => event.type === 'MESSAGE' && event.direction === 'OUTGOING')?.recipients?.[0];
@@ -212,6 +232,7 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
   function install(sequence,top,threads,at,mirrored=false) {
     if (sequence<lastPublished) throw new Failure(409,'changed','A fila foi atualizada durante a consulta.');
     lastPublished=sequence;
+    liveCheckedAt=undefined;
     restoreQueue(threads);
     rowsById=new Map(top.map(t=>[String(t.id),t]));
     index=threads; updatedAt=at; indexMirrored=mirrored;
@@ -219,7 +240,8 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
   }
   async function summaries() {
     if (mirror) {
-      await metadata();
+      if(liveCheckedAt!==undefined)await refreshLive();
+      else await metadata();
       const rows=indexMirrored?index:await previewsFor(index.map(r=>r.id),true);
       return {threads:rows,updatedAt,unavailablePreviews:rows.filter(r=>r.previewUnavailable).length};
     }
@@ -229,19 +251,22 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
     install(sequence,top,threads,new Date().toISOString());
     return {threads,updatedAt,unavailablePreviews:threads.filter(t=>t.previewUnavailable).length};
   }
+  function mirrorRows(mirrored) {
+    const seen=new Set();
+    if (!Array.isArray(mirrored.threads) || !timestamp(mirrored.updatedAt) ||
+      mirrored.threads.some(r=>!r || !/^\d+$/.test(r.id) || !timestamp(r.latestMessageTimestamp) ||
+        (r.inboxId!=null && String(r.inboxId)!==inbox) || (r.originalChannelAccountId!=null && String(r.originalChannelAccountId)!==account))) throw unavailable();
+    return [...mirrored.threads].sort(newest).filter(r=>{if(seen.has(String(r.id))) return false; seen.add(String(r.id)); return true;}).slice(0,size)
+      .map(r=>({id:String(r.id),name:typeof r.name==='string'?r.name:'Conversa '+r.id,
+        status:['OPEN','CLOSED'].includes(r.status)?r.status:'UNKNOWN',latestMessageTimestamp:timestamp(r.latestMessageTimestamp),
+        preview:typeof r.preview==='string'?r.preview:'',previewUnavailable:r.previewUnavailable===true}));
+  }
   async function metadata() {
     const start=membershipRevision, sequence=++refreshSequence;
     const mirrored=await mirroredRead('queue');
     unchanged(start);
     if (mirrored) {
-      const seen=new Set();
-      if (!Array.isArray(mirrored.threads) || !timestamp(mirrored.updatedAt) ||
-        mirrored.threads.some(r=>!r || !/^\d+$/.test(r.id) || !timestamp(r.latestMessageTimestamp) ||
-          (r.inboxId!=null && String(r.inboxId)!==inbox) || (r.originalChannelAccountId!=null && String(r.originalChannelAccountId)!==account))) throw unavailable();
-      const rows=[...mirrored.threads].sort(newest).filter(r=>{if(seen.has(String(r.id))) return false; seen.add(String(r.id)); return true;}).slice(0,size)
-        .map(r=>({id:String(r.id),name:typeof r.name==='string'?r.name:'Conversa '+r.id,
-          status:['OPEN','CLOSED'].includes(r.status)?r.status:'UNKNOWN',latestMessageTimestamp:timestamp(r.latestMessageTimestamp),
-          preview:typeof r.preview==='string'?r.preview:'',previewUnavailable:r.previewUnavailable===true}));
+      const rows=mirrorRows(mirrored);
       install(sequence,[],rows,mirrored.updatedAt,true);
     } else {
       const candidates=await topThreads();
@@ -253,18 +278,78 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
     }
     return {threads:index,updatedAt};
   }
+  async function readActivityWindow(boundary) {
+    let after=boundary-1, top=[];
+    for (;;) {
+      const page=await get('threads',{inboxId:inbox,archived:'false',sort:'latestMessageTimestamp',
+        latestMessageTimestampAfter:new Date(after).toISOString(),limit:'500'});
+      top=collectThreads(page,top);
+      if(!page.paging?.next && page.results.length<500)return top;
+      // HubSpot sorts activity ascending. The repeat at the upper boundary keeps
+      // all ties. A full page at a single timestamp requires the ID-based scan.
+      const times=page.results.map(t=>Date.parse(t.latestMessageTimestamp));
+      if(!times.length || times.some((n,i)=>!Number.isFinite(n) || (i>0 && n<times[i-1])))return null;
+      const nextAfter=times.at(-1)-1;
+      if(nextAfter<=after)return null;
+      after=nextAfter;
+    }
+  }
+  async function liveMetadata() {
+    const start=membershipRevision, checked=Date.now();
+    if(liveCheckedAt!==undefined && checked-liveCheckedAt<5000) {
+      const ids=index.map(r=>r.id),visible=await visibleIds(ids);
+      unchanged(start);
+      for(const id of ids)if(!visible.has(id))missingThread(id);
+      return;
+    }
+    const sequence=++refreshSequence;
+    let candidates;
+    let baseline=index;
+    if(!updatedAt && mirror) {
+      const seed=await mirroredRead('queue');
+      if(seed)baseline=mirrorRows(seed);
+    }
+    const oldest=baseline.at(-1)?.latestMessageTimestamp;
+    // The oldest displayed timestamp bounds all current candidates. Re-read that
+    // window so transfers, status changes and ties are not merely appended to it.
+    // If an empty authoritative index was already established, start at that scan.
+    const boundary=liveCheckedAt!==undefined ? liveBoundary : oldest ? Date.parse(oldest) : undefined;
+    if(boundary!==undefined) {
+      const window=await readActivityWindow(boundary);
+      // A short mirror sample locates recent activity but cannot establish that
+      // older eligible threads do not exist. Only a previous full origin scan can.
+      if(window && (window.length===size || (liveCheckedAt!==undefined && !liveHadFullPage)))candidates=window;
+      else candidates=await catalogById();
+    }
+    if(!candidates)candidates=await topThreads();
+    const visible=await visibleIds(candidates.map(t=>String(t.id)));
+    const top=candidates.filter(t=>visible.has(String(t.id)));
+    unchanged(start);
+    install(sequence,top,top.map(cachedRow),new Date(checked).toISOString());
+    liveCheckedAt=checked;
+    liveBoundary=candidates.length ? Date.parse(candidates.at(-1).latestMessageTimestamp) : checked;
+    liveHadFullPage=candidates.length===size;
+  }
+  function refreshLive() {
+    if(share)return share(liveWork,liveMetadata);
+    liveJob??=liveMetadata().finally(()=>{liveJob=undefined;});
+    return liveJob;
+  }
   async function listPage(params) {
     const filters=queueFilters(params);
+    const direct=params.has('fresh') || liveCheckedAt!==undefined;
     if(params.has('cursor')) {
       const cursor=params.get('cursor'), permitted=id=>allowed.has(id);
       const frozen=pages.next(cursor,filters,permitted);
-      if(!mirror) return frozen;
+      if(direct)await refreshLive();
+      else if(!mirror) return frozen;
       // A transferred thread may have disappeared from the mirror since the first page.
       // Refresh membership, retaining the original cursor's order and search result.
-      await metadata();
+      else await metadata();
       return pages.next(cursor,filters,permitted);
     }
-    if (share) await share(metadataWork,metadata);
+    if(direct)await refreshLive();
+    else if (share) await share(metadataWork,metadata);
     else {metadataJob??=metadata().finally(()=>{metadataJob=undefined;}); await metadataJob;}
     let threads=index;
     if(filters.q && !indexMirrored) {
@@ -284,7 +369,7 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
     }
     const top=ids.map(id=>rowsById.get(id));
     if (top.some(t=>!t)) throw new Failure(409,'changed','Atualize a fila antes de carregar as prévias.');
-    const rows=await enrichRows(top,!search);
+    const rows=await enrichRows(top,!search,search && liveCheckedAt!==undefined);
     if ((await visibleIds(ids)).size!==ids.length) throw new Failure(409,'changed','A caixa mudou. Atualize a fila.');
     unchanged(start);
     if (ids.some(id=>!allowed.has(id))) throw new Failure(409,'changed','A fila mudou durante a consulta.');
@@ -315,10 +400,32 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
     if (!Array.isArray(values)) throw new Failure(503,'mirror_unavailable','Não foi possível conferir a visibilidade da caixa.');
     return new Set(values.filter(id=>ids.includes(id)));
   }
-  async function history(id, after, limit) {
+  async function markStoredFiles(threadId,after,messages) {
+    if(!mirror?.history || !messages.some(m=>m.attachments?.some(f=>f.fileId)))return;
+    const anchor=after?attachmentAnchors.get(JSON.stringify([threadId,after])):null;
+    let snapshot;
+    try {snapshot=await mirroredRead('history',threadId,anchor??null,100);}
+    catch(error) {
+      if(error.code==='mirror_unavailable')return; // The authoritative page is still readable.
+      throw error;
+    }
+    const byId=new Map((Array.isArray(snapshot?.messages)?snapshot.messages:[]).map(m=>[m?.id,m]));
+    for(const message of messages) {
+      const known=byId.get(message.id)?.attachments;
+      if(!Array.isArray(known))continue;
+      for(const file of message.attachments??[]) {
+        const stored=file.fileId && known.find(f=>f?.fileId===file.fileId && f.status==='stored');
+        if(!stored)continue;
+        file.status='stored';
+        const name=fileName(stored.name);
+        if(!file.name && name)file.name=name;
+      }
+    }
+  }
+  async function history(id, after, limit, fresh) {
     if (!allowed.has(id)) throw new Failure(404, 'not_in_queue', 'Esta conversa saiu da fila. Atualize para conferir.');
     const start=membershipRevision;
-    if ((after==null || after.startsWith('mirror:')) && mirror) {
+    if (!fresh && (after==null || after.startsWith('mirror:')) && mirror) {
       const hot=await mirroredRead('history',id,after,limit??30);
       unchanged(start);
       if (hot && allowed.has(id)) {
@@ -361,15 +468,34 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
       // HubSpot actors L (Customer Agent) and B (bot) identify the public sender.
       const automaticActor = /^[LB]-[A-Za-z0-9_-]+$/.test(sender?.actorId || event.createdBy || '');
       const automated = kind === 'out' && (automaticActor || !isCloserReply({kind,author,text:body(event)}));
+      const attachments=fileReferences(event);
       messages.push({ id: String(event.id), createdAt: timestamp(event.createdAt), kind, author,
-        text: body(event), ...(Array.isArray(event.attachments) && event.attachments.length ? {hasAttachment:true} : {}),
+        text: body(event), ...(attachments.length ? {hasAttachment:true,attachments} : {}),
         ...(automated ? {automated:true} : {}) });
     }
     messages.sort(compareMessages);
     const nextAfter = page.paging?.next?.after == null ? null : String(page.paging.next.after);
     if (page.paging?.next && (!nextAfter || nextAfter.length > 2048 || nextAfter === after)) throw unavailable();
+    await markStoredFiles(id,after,messages);
     if (!allowed.has(id) || !(await visibleIds([id])).has(id)) throw missingThread(id);
-    return { messages, nextAfter,...(mirror?{scheduled:true}:{}) };
+    if(mirror && scope?.version && nextAfter && messages.length) {
+      const key=JSON.stringify([id,nextAfter]);
+      attachmentAnchors.delete(key);
+      if(attachmentAnchors.size>=1024)attachmentAnchors.delete(attachmentAnchors.keys().next().value);
+      attachmentAnchors.set(key,'mirror:'+scope.version+':'+id+':'+messages[0].id);
+    }
+    return { messages, nextAfter,...(fresh?{source:'hubspot'}:{}),...(mirror?{scheduled:true}:{}) };
+  }
+
+  function freshHistory(id,after,limit) {
+    const key=JSON.stringify([id,after,limit,membershipRevision]);
+    let job=readingPages.get(key);
+    if(!job) {
+      job={};
+      job.read=()=>history(id,after,limit,true).finally(()=>readingPages.delete(key));
+      readingPages.set(key,job);
+    }
+    return share ? share(job,job.read) : (job.promise??=job.read());
   }
 
   async function reader(req, res, next) {
@@ -391,11 +517,15 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
       }
       let data;
       if (match) {
+        const fresh=url.searchParams.get('fresh');
+        if (fresh!==null && (fresh!=='1' || url.searchParams.getAll('fresh').length!==1))
+          throw new Failure(400,'fresh','A opção de atualização do histórico é inválida.');
         const after = url.searchParams.get('after');
         if (after !== null && (!after || after.length > 2048)) throw new Failure(400, 'cursor', 'Cursor de histórico inválido.');
         const limit=url.searchParams.get('limit');
         if (limit!==null && !/^(?:[1-9]|1\d|20)$/.test(limit)) throw new Failure(400,'limit','Tamanho de página do histórico inválido.');
-        data = await history(match[1], after, limit!==null?Number(limit):null);
+        const count=limit===null?null:Number(limit);
+        data = fresh==='1' ? await freshHistory(match[1],after,count) : await history(match[1],after,count,false);
       } else if(preview) {
         const ids=url.searchParams.get('ids')?.split(',');
         if(!ids?.length || ids.length>10 || !ids.every(id=>/^\d{1,32}$/.test(id))) throw new Failure(400,'ids','Escolha até dez conversas da fila.');
@@ -416,7 +546,8 @@ export function createHubSpotMiddleware(env, fetchImpl, share, {mirror,scope}={}
         membershipRevision++;
         allowed.clear();
         previews.clear();
-        pages.clear(); index=[]; rowsById.clear();
+        pages.clear(); attachmentAnchors.clear(); index=[]; rowsById.clear();
+        liveCheckedAt=undefined;
       }
       res.statusCode = failure.status;
       res.end(JSON.stringify({ code: failure.code, error: failure.message, removedThreadId: failure.removedThreadId }));
