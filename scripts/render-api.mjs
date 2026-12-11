@@ -9,7 +9,10 @@ export function renderApi(key, transport=deploymentFetch) {
       headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',Accept:'application/json'},
       ...(body===undefined?{}:{body:JSON.stringify(body)})});
     if (!response.ok) {await response.body?.cancel();throw new Error('Render retornou HTTP '+response.status+'. Confira o acesso e a configuração.');}
-    return response.status===204 ? null : response.json();
+    if(response.status===204)return null;
+    const content=await response.text();
+    if(!content.trim())return null;
+    try{return JSON.parse(content);}catch{throw new Error('O Render retornou uma resposta inválida (HTTP '+response.status+').');}
   };
 }
 

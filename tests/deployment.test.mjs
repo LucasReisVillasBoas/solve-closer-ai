@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomBytes} from 'node:crypto';
 import {configureRender,runtimeKeys} from '../scripts/configure-render.mjs';
-import {waitForDeploy} from '../scripts/render-api.mjs';
+import {renderApi,waitForDeploy} from '../scripts/render-api.mjs';
 import {deployRender} from '../scripts/deploy-render.mjs';
 import {provisionDatabase} from '../scripts/provision-database.mjs';
 import {provisionAdmin} from '../scripts/provision-admin.mjs';
@@ -14,6 +14,18 @@ const env={...Object.fromEntries(runtimeKeys.map(key=>[key,'ficticio'])),RENDER_
   SOLVE_HUBSPOT_PORTAL_ID:'56',SOLVE_HUBSPOT_APP_ID:'78',SOLVE_ADMIN_EMAIL:'admin@example.test',SOLVE_ADMIN_INITIAL_PASSWORD:randomBytes(18).toString('base64url')};
 const service={id:'srv-ficticio',name:'solve-cross-mesa',ownerId:env.RENDER_OWNER_ID,type:'web_service',branch:'main',
   repo:'https://github.com/LucasReisVillasBoas/solve-closer-ai',serviceDetails:{plan:'free',url:'https://solve-ficticio.onrender.com'}};
+
+test('aceita atualização Render bem-sucedida sem corpo e protege erros de formato',async()=>{
+  for(const status of [200,201,204]) {
+    const api=renderApi('chave-ficticia',async()=>new Response(null,{status}));
+    assert.equal(await api('/services/srv-ficticio/env-vars/SOLVE_STORAGE','PUT',{value:'supabase'}),null);
+  }
+  const api=renderApi('chave-ficticia',async()=>Response.json({id:'srv-ficticio'}));
+  assert.deepEqual(await api('/services/srv-ficticio'),{id:'srv-ficticio'});
+  await assert.rejects(renderApi('chave-ficticia',async()=>new Response('CORPO_PRIVADO',{status:200}))('/services'),error=>{
+    assert.match(error.message,/resposta inválida/);assert.ok(!error.message.includes('CORPO_PRIVADO'));return true;
+  });
+});
 
 test('provisiona exclusivamente web gratuito, conserva secrets adicionais e recusa outro destino',async()=>{
   const calls=[];
