@@ -1,0 +1,17 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.js
+!index.html
+!src/**
+!src
+!demo/**
+!demo
+!server/**
+!server
+!shared/**
+!shared
+!scripts
+!scripts/start-server.mjs

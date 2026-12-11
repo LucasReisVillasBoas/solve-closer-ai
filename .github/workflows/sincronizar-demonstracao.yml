@@ -1,0 +1,23 @@
+name: Sincronizar conversas da demonstração
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: solve-sincronizacao-demonstracao
+  cancel-in-progress: false
+jobs:
+  sincronizar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      SOLVE_SUPABASE_URL: https://intxefwzjkhysxoargll.supabase.co
+      SOLVE_MIRROR_WORKER_SECRET: ${{ secrets.SOLVE_MIRROR_WORKER_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/sync-mirror.mjs

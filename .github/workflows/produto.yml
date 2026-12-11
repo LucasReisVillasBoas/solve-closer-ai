@@ -1,0 +1,26 @@
+name: Mesa Solve Cross
+on: [pull_request, workflow_dispatch, workflow_call]
+permissions:
+  contents: read
+jobs:
+  produto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: python3 tools/check.py
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run security:check
+      - run: npm audit --audit-level=high

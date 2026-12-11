@@ -1,0 +1,84 @@
+name: Publicar Solve no Render
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: solve-producao
+  cancel-in-progress: false
+jobs:
+  produto:
+    uses: ./.github/workflows/produto.yml
+  banco:
+    uses: ./.github/workflows/supabase.yml
+  publicar:
+    if: github.ref == 'refs/heads/main'
+    needs: [produto, banco]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_OWNER_ID: tea-dcdp3nt6e07s739thk6g
+      SOLVE_RELEASE_SHA: ${{ github.sha }}
+      GITHUB_TOKEN: ${{ github.token }}
+      SOLVE_SUPABASE_URL: https://intxefwzjkhysxoargll.supabase.co
+      SOLVE_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SOLVE_SUPABASE_SERVICE_ROLE_KEY }}
+      SOLVE_SUPABASE_ORG_ID: ${{ secrets.SOLVE_SUPABASE_ORG_ID }}
+      SOLVE_SUPABASE_CONNECTION_ID: ${{ secrets.SOLVE_SUPABASE_CONNECTION_ID }}
+      SOLVE_HUBSPOT_TOKEN: ${{ secrets.SOLVE_HUBSPOT_TOKEN }}
+      SOLVE_HUBSPOT_INBOX_ID: ${{ secrets.SOLVE_HUBSPOT_INBOX_ID }}
+      SOLVE_HUBSPOT_CHANNEL_ACCOUNT_ID: ${{ secrets.SOLVE_HUBSPOT_CHANNEL_ACCOUNT_ID }}
+      SOLVE_HUBSPOT_PORTAL_ID: ${{ secrets.SOLVE_HUBSPOT_PORTAL_ID }}
+      SOLVE_HUBSPOT_APP_ID: ${{ secrets.SOLVE_HUBSPOT_APP_ID }}
+      SOLVE_MIRROR_WORKER_SECRET: ${{ secrets.SOLVE_MIRROR_WORKER_SECRET }}
+      SOLVE_G4OS_API_KEY: ${{ secrets.SOLVE_G4OS_API_KEY }}
+      SOLVE_ADMIN_EMAIL: ${{ secrets.SOLVE_ADMIN_EMAIL }}
+      SOLVE_ADMIN_INITIAL_PASSWORD: ${{ secrets.SOLVE_ADMIN_INITIAL_PASSWORD }}
+      SOLVE_G4OS_MODEL: claude-haiku-4-5-20251001
+      SOLVE_WEBHOOK_PUBLIC_URL: https://intxefwzjkhysxoargll.supabase.co/functions/v1/solve-hubspot-webhook
+      SOLVE_HUBSPOT_CLIENT_SECRET: ${{ secrets.SOLVE_HUBSPOT_CLIENT_SECRET }}
+      SOLVE_WEBHOOK_SIGNATURE_VERSION: v3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/check-production-env.mjs
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.39.2
+      - name: Aplicar migrações na ordem
+        run: |
+          set -euo pipefail
+          supabase link --project-ref intxefwzjkhysxoargll
+          test "$(cat supabase/.temp/project-ref)" = intxefwzjkhysxoargll
+          supabase db push --linked --dry-run
+          supabase db push --linked --yes
+      - name: Conferir cadastro e preservar versão da conexão
+        id: cadastro
+        run: node scripts/provision-database.mjs
+      - name: Conferir o primeiro acesso administrativo
+        run: node scripts/provision-admin.mjs
+      - name: Configurar secrets das funções
+        env:
+          SOLVE_MIRROR_VERSION: ${{ steps.cadastro.outputs.mirror_version }}
+        run: node scripts/configure-functions.mjs
+      - name: Publicar funções de captura
+        run: |
+          set -euo pipefail
+          supabase functions deploy solve-hubspot-webhook --project-ref intxefwzjkhysxoargll
+          supabase functions deploy solve-mirror-worker --project-ref intxefwzjkhysxoargll
+      - name: Inicializar a fila de sincronização
+        run: node scripts/sync-mirror.mjs --initial
+      - name: Configurar sincronização periódica no Supabase
+        run: node scripts/configure-schedule.mjs
+      - name: Publicar e verificar a mesma revisão no Render
+        env:
+          SOLVE_MIRROR_VERSION: ${{ steps.cadastro.outputs.mirror_version }}
+        run: node scripts/deploy-render.mjs

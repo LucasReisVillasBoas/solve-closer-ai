@@ -1,0 +1,36 @@
+.settings-page {padding-bottom:24px;overflow-y:auto}
+.settings-body {width:min(100%,750px);padding:0 1px 20px}
+.settings-card {background:white;border:1px solid var(--line);border-radius:12px;padding:clamp(17px,3vw,32px)}
+.settings-head {display:flex;align-items:flex-start;justify-content:space-between;gap:15px}
+.settings-head h2 {font:650 19px/1.35 var(--display);letter-spacing:-.035em}
+.settings-head p,.settings-form p {color:var(--muted);margin-top:4px}
+.settings-badge {background:#eeedf2;color:#555060;border-radius:20px;padding:4px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.settings-badge.connected {background:#e7f3eb;color:#24563a}
+.settings-current {display:flex;gap:20px 48px;flex-wrap:wrap;background:#f6f5f8;border-radius:7px;padding:13px 16px;margin-top:20px}
+.settings-current dt {color:var(--muted);font-size:12px}
+.settings-current dd {margin-top:2px;font-weight:600;overflow-wrap:anywhere}
+.settings-form,.settings-selection {display:grid;gap:8px}
+.settings-form {margin-top:21px}
+.settings-form,.settings-selection,.settings-form>* {min-width:0}
+.settings-form label {font-weight:650}
+.settings-form p {font-size:13px;margin:0}
+.settings-form input,.settings-form select {width:100%;max-width:520px;min-height:40px;color:var(--ink);background:white;border:1px solid #bfbcc9;border-radius:6px;padding:7px 10px;font:inherit}
+.settings-form select:disabled {background:#f7f6f8}
+.settings-button {justify-self:start;border:1px solid #c8c2d1;border-radius:6px;padding:8px 13px;font-weight:600;background:white;color:#554273;cursor:pointer}
+.settings-button:focus-visible,.settings-form select:focus-visible {outline:3px solid #8770b2;outline-offset:2px}
+.settings-button:disabled {opacity:.55;cursor:default}
+.settings-button.primary {color:white;background:#574278;border-color:#574278}
+.settings-button.danger {color:#873632;border-color:#d5b3b1}
+.settings-selection,.settings-disconnect {border-top:1px solid var(--line);margin-top:16px;padding-top:18px}
+.settings-selection label:not(:first-child) {margin-top:5px}
+.settings-notice,.settings-error {margin-top:16px;border-radius:5px;padding:10px 12px}
+.settings-notice {color:#235b47;background:#ecf5f0}
+.settings-error {color:#802d31;background:#f9eeee}
+.settings-error button,.settings-disconnect p {margin-bottom:5px}
+.settings-disconnect>div {display:flex;gap:8px;flex-wrap:wrap}
+.settings-back,.queue .empty-pane a {display:inline-block;color:var(--violet);text-underline-offset:3px;margin-top:12px}
+@media(max-width:760px) {
+  main.settings-page {display:block;min-height:0;overflow-y:auto}
+  .settings-page .hero {padding:18px 2px}
+  .settings-head {flex-wrap:wrap;gap:8px}
+}
