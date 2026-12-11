@@ -7,8 +7,12 @@ export async function checkSecretsAccess(token,repo,{transport=deploymentFetch}=
     response=await transport('https://api.github.com/repos/'+repo+'/actions/secrets/public-key',{
       headers:{Authorization:'Bearer '+token.trim(),Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)});
   }catch{throw new Error('Não foi possível conectar ao GitHub. Confira a rede antes de repetir.');}
+  if(response.ok){
+    const key=await response.json().catch(()=>null);
+    if(typeof key?.key_id!=='string'||typeof key?.key!=='string')throw new Error('O GitHub não retornou a chave pública dos secrets.');
+    return {keyId:key.key_id,publicKey:key.key};
+  }
   await response.body?.cancel();
-  if(response.ok)return;
   if(response.status===401)throw new Error('GitHub HTTP 401. Confira se o token foi revogado ou expirou.');
   if(response.status===404)throw new Error('GitHub HTTP 404. Em Repository access do token, selecione '+repo+'.');
   if(response.status===403 && response.headers.get('x-ratelimit-remaining')!=='0')throw new Error(

@@ -8,9 +8,9 @@
 | Base exclusiva | O modo `SOLVE_STORAGE=supabase` exige o Supabase para configuração, espelho, sugestões, votos e governança. Recusa fallback persistente local e informa o estado do buffer transitório de auditoria. |
 | Desenvolvimento | Comandos `supabase:local`, `dev`, `sync:local` e `check:local` preparados. A base local é `127.0.0.1:54321` e tem autorização exclusiva no modo development. O teste com a pilha real aguarda Docker Engine ligado. |
 | Promoção | Push para `main` chama testes de produto e banco antes de aplicar migrações, configurar funções e publicar o SHA testado. Serviço Render gratuito, autodeploy paralelo desligado e captura periódica pelo Supabase. |
-| Secrets | Render, HubSpot e G4OS disponíveis na estação. Preparado terminal cifrado para token administrativo Supabase, senha do banco, token GitHub com acesso aos secrets e primeiro administrador. A gravação real dos secrets do GitHub ainda precisa ser confirmada. |
+| Secrets | Os quinze secrets de publicação foram cadastrados pela API GitHub com criptografia de chave pública. A permissão Secrets do token foi corrigida e o token administrativo Supabase recebeu HTTP 200. A configuração utiliza as credenciais cifradas já fornecidas. |
 | Validação | Passaram 184 testes automatizados de backend e deploy simulado, 35 de navegador, TypeScript, ESLint, build e validação do kit. A migração de cadastro foi exercitada em PostgreSQL em memória. A revisão independente e as lacunas de integração estão documentadas. |
-| Ativação | Pendente. O Supabase produtivo ainda respondeu 404/PGRST202 na RPC inicial e o acesso administrativo foi recusado. O envio para `main`, a publicação real e o teste de login produtivo aguardam a configuração dos acessos e a validação do operador. |
+| Ativação | Pendente da promoção para `main` pelo operador. O código integral está no PR #1 da Solve. Os workflows de produto, banco e kit passaram no GitHub. O primeiro deploy instalará as RPCs e verificará a aplicação e o login no ambiente hospedado. |
 
 [Operação e configuração](docs/publicacao.md) · [Workflow de produção](.github/workflows/producao.yml) · [Revisão independente](specs/revisao-deploy.md)
 

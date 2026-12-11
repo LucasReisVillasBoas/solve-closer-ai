@@ -4,13 +4,13 @@ O código é validado na estação e promovido pelo operador para `main`. O work
 
 ## Primeira configuração
 
-Execute [configurar-deploy.cmd](../configurar-deploy.cmd). O terminal recebe entradas ocultas e grava os acessos cifrados na conta Windows, em `.local/`. A configuração transfere os secrets para o repositório pelo GitHub CLI. A saída confirma somente os nomes configurados. A chave Render já capturada e as credenciais HubSpot, Supabase de dados e G4OS já existentes são reaproveitadas. As credenciais produtivas são lidas de `.env.local` com eventual complemento em `.env.deploy.local`. O arquivo de desenvolvimento `.env.development.local` fica restrito ao Supabase local.
+Execute [configurar-deploy.cmd](../configurar-deploy.cmd). O terminal recebe entradas ocultas e grava os acessos cifrados na conta Windows, em `.local/`. A configuração cifra cada secret com a chave pública do repositório e o transfere pela API do GitHub. A saída confirma somente os nomes configurados. A chave Render já capturada e as credenciais HubSpot, Supabase de dados e G4OS já existentes são reaproveitadas. As credenciais produtivas são lidas de `.env.local` com eventual complemento em `.env.deploy.local`. O arquivo de desenvolvimento `.env.development.local` fica restrito ao Supabase local.
 
 | Acesso solicitado | Finalidade e obtenção |
 |---|---|
 | Token pessoal Supabase | Permite ao workflow aplicar migrações e publicar funções. Criar no [painel da conta](https://supabase.com/dashboard/account/tokens), com acesso ao projeto `intxefwzjkhysxoargll`. |
 | Senha do banco | Permite aplicar as migrações desse projeto. É a senha definida ao criar o banco, diferente da chave de API. Consultar a configuração de conexão no [projeto da Solve](https://supabase.com/dashboard/project/intxefwzjkhysxoargll). |
-| Token GitHub | Permite cadastrar os secrets em `LucasReisVillasBoas/solve-closer-ai`. Selecionar somente esse repositório e permissão `Secrets → Read and write` no [cadastro de tokens](https://github.com/settings/personal-access-tokens/new). O CLI precisa estar instalado e com acesso à rede. |
+| Token GitHub | Permite cadastrar os secrets em `LucasReisVillasBoas/solve-closer-ai`. Selecionar somente esse repositório e permissão `Secrets → Read and write` no [cadastro de tokens](https://github.com/settings/personal-access-tokens/new). |
 | E-mail e senha inicial do administrador | Cria o primeiro login por senha na mesa. A senha precisa ter pelo menos 12 caracteres. Um usuário existente conserva a senha. Um usuário já vinculado a outra organização é recusado. A aplicação usa os papéis do Supabase Auth. |
 
 O formulário cria também um segredo aleatório exclusivo para o consumidor de sincronização. O script registra os IDs da caixa salva na estação e os IDs do portal e do app conferidos pela API do HubSpot em 11/12/2026. O segredo de assinatura de webhook é opcional nesta demonstração. Quando configurado, o receptor pode tratar eventos imediatos da instalação autorizada.
@@ -46,4 +46,4 @@ Para restaurar a lógica de uma revisão anterior, reverta o commit com `git rev
 
 O modo Supabase confirma o início das chamadas antes de despachá-las. Eventos ainda sem confirmação podem existir em um buffer RAM limitado. Encerramento normal tenta drená-lo. Uma parada abrupta pode deixar um início confirmado como pendente no banco. A saúde da coleta informa o atraso e a condição transitória do buffer.
 
-Em 11/12/2026, a chave Render recebeu HTTP 200 e o workspace estava sem serviços. O projeto Supabase respondeu `404/PGRST202` para a RPC da mesa, e o conector administrativo recusou acesso ao projeto. O Docker Engine local estava desligado. A publicação real e o teste completo com Supabase local aguardam esses acessos e a inicialização do Docker. O operador conserva a decisão de enviar a revisão testada para `main`.
+Em 11/12/2026, o acesso Render e o token administrativo Supabase receberam HTTP 200. Os quinze secrets necessários foram cadastrados no GitHub após a correção da permissão do token. O projeto Supabase ainda respondeu `404/PGRST202` para a RPC da mesa, que será instalada no primeiro deploy. O Docker Engine da estação estava desligado. O operador conserva a decisão de promover a revisão testada para `main`, que inicia a instalação e a publicação.

@@ -1,9 +1,6 @@
-import {spawnSync} from 'node:child_process';
-import {existsSync} from 'node:fs';
-import {join} from 'node:path';
 import {createServerEnvironment} from '../server/environment.mjs';
 import {createLocalConnection} from '../server/local-connection.mjs';
-import {checkSecretsAccess} from './github-secrets-access.mjs';
+import {configureGithubSecrets} from './github-secrets.mjs';
 
 // Credenciais chegam pelo stdin do formulário local e ficam fora dos argumentos do processo.
 const chunks=[];
@@ -24,14 +21,6 @@ const source={SUPABASE_ACCESS_TOKEN:input.supabaseToken,SUPABASE_DB_PASSWORD:inp
   SOLVE_MIRROR_WORKER_SECRET:input.workerSecret};
 for(const [key,value] of Object.entries(source))if(typeof value!=='string'||!value.trim()||/[\r\n]/.test(value))throw new Error('Preencha '+key+'.');
 const repo='LucasReisVillasBoas/solve-closer-ai';
-const windowsCli=join(process.env.LOCALAPPDATA||'','gh-cli','bin','gh.exe');
-const githubCli=process.platform==='win32'&&existsSync(windowsCli)?windowsCli:'gh';
-try {await checkSecretsAccess(githubToken,repo);}
+try {await configureGithubSecrets(githubToken,repo,source,{onSaved:name=>console.log('Configurado '+name+'.')});}
 catch(error){console.error(error.message);process.exit(1);}
-for(const [name,value] of Object.entries(source)) {
-  const result=spawnSync(githubCli,['secret','set',name,'--repo',repo],{input:value,encoding:'utf8',
-    env:{...process.env,GH_TOKEN:githubToken},stdio:['pipe','pipe','pipe'],timeout:30000});
-  if(result.status!==0)throw new Error('Não foi possível configurar '+name+'. Confira o acesso GitHub CLI.');
-  console.log('Configurado '+name+'.');
-}
 console.log('Secrets configurados. Revise e envie o código testado para main para iniciar a publicação.');
